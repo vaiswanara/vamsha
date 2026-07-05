@@ -9,6 +9,6 @@ window.VAMSHA_CONFIG = {
   apiUrl: "./data.json",
 
   // Administrator Contact Details (Shown on password lock screen)
-  adminContactEmail: "", // Add admin email here (e.g. "example@mail.com")
-  adminContactPhone: ""  // Add admin phone here (e.g. "+91 98765 43210")
+  adminContactEmail: "vaiswanara@gmail.com", // Add admin email here (e.g. "example@mail.com")
+  adminContactPhone: "9494949494"  // Add admin phone here (e.g. "+91 98765 43210")
 };
