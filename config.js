@@ -6,5 +6,9 @@
 // 2. Set apiUrl to a full URL (e.g. "https://vaiswanara.com/vamsha_db/api.php") to use a remote server.
 // 3. For read-only static hosting (like GitHub Pages without a PHP server), set apiUrl to "./data.json".
 window.VAMSHA_CONFIG = {
-  apiUrl: "./data.json"
+  apiUrl: "./data.json",
+
+  // Administrator Contact Details (Shown on password lock screen)
+  adminContactEmail: "", // Add admin email here (e.g. "example@mail.com")
+  adminContactPhone: ""  // Add admin phone here (e.g. "+91 98765 43210")
 };
