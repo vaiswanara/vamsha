@@ -39,7 +39,9 @@ export default function AdminGate({ children }) {
       }
       await loginWithPassword(pwd.trim(), 'admin');
       setPwd('');
-      setAuthed(true);
+      // Reload so profiles are refetched unmasked; the public masked
+      // copy must never reach the admin editor/save path.
+      window.location.reload();
     } catch (err) {
       setError(err.message || 'Wrong password. Please try again.');
       setPwd('');

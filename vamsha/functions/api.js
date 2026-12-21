@@ -161,6 +161,45 @@ async function isAuthorized(request, env, role = 'family') {
   return auth.authorized;
 }
 
+// --- Public masked view ---
+// Unauthenticated visitors may view the tree (names, parents, gotram,
+// photo, email). Sensitive fields are masked HERE, server-side, so the
+// raw values are never sent to the browser. Family/admin/branch login
+// reveals the full values.
+function maskPhone(v) {
+  const digits = String(v).replace(/\D/g, '');
+  return digits.length > 5 ? digits.slice(0, 5) + '*****' : '*****';
+}
+function maskProfile(p) {
+  if (!p || typeof p !== 'object') return p;
+  const m = { ...p, _masked: true };
+  for (const k of ['phone', 'phoneNumber', 'mobile', 'contactNumber', 'whatsapp']) {
+    if (m[k]) m[k] = maskPhone(m[k]);
+  }
+  for (const k of ['dob', 'dateOfBirth', 'birthDate']) {
+    if (m[k]) m[k] = '**-***-*****';
+  }
+  for (const k of ['birthTime', 'timeOfBirth', 'birth_time']) {
+    if (m[k]) m[k] = '**:**';
+  }
+  for (const k of ['rashi', 'nakshatra', 'star', 'birthStar']) {
+    if (m[k]) m[k] = '*****';
+  }
+  if (m.deathDate) {
+    const year = String(m.deathDate).match(/\d{4}/);
+    m.deathDate = year ? `**-***-${year[0]}` : '**-***-*****';
+  }
+  if (m.notes) m.notes = '';
+  // email is intentionally left visible (owner decision).
+  return m;
+}
+function hasMaskedValues(profiles) {
+  return Array.isArray(profiles) && profiles.some(p => p && (
+    p._masked === true ||
+    [p.phone, p.dob, p.rashi, p.nakshatra, p.birthTime].some(v => typeof v === 'string' && v.includes('*****'))
+  ));
+}
+
 function getReachableProfiles(profiles, startPid) {
   if (!startPid) return profiles;
   
@@ -470,10 +509,9 @@ export async function onRequest(context) {
       }
 
       if (action === 'get_settings' || action === 'settings') {
+        // Public masked view: settings are readable without login, but
+        // branch password hashes are stripped below for non-admins.
         const auth = await checkAuthorization(request, env, 'family');
-        if (!auth.authorized) {
-          return new Response(JSON.stringify({ error: 'Unauthorized settings access.' }), { status: 401, headers: corsHeaders });
-        }
 
         let parsedSettings = await readSettings(env);
         if (!parsedSettings) {
@@ -491,18 +529,9 @@ export async function onRequest(context) {
         return new Response(JSON.stringify(parsedSettings), { headers: corsHeaders });
       }
 
-      // Default: get profiles
+      // Default: get profiles. Public masked view: no login needed to
+      // view the tree; unauthenticated responses are masked server-side.
       const auth = await checkAuthorization(request, env, 'family');
-
-      // Load settings to check lock requirements
-      let settings = await readSettings(env) || {};
-
-      const requireLock = settings.requireFamilyLockOnPhp === true || settings.requireFamilyLockOnPhp === 'true';
-      const hasBranches = settings.familyBranches && Object.keys(settings.familyBranches).length > 0;
-
-      if ((requireLock || hasBranches) && !auth.authorized) {
-        return new Response(JSON.stringify({ error: 'Incorrect password' }), { status: 401, headers: corsHeaders });
-      }
 
       let parsedProfiles = await readProfiles(env);
       if (!parsedProfiles) {
@@ -520,8 +549,12 @@ export async function onRequest(context) {
         } catch (err) {}
       }
 
+      parsedProfiles = Array.isArray(parsedProfiles) ? parsedProfiles : [];
+      const masked = !auth.authorized;
+      if (masked) parsedProfiles = parsedProfiles.map(maskProfile);
+
       // Filter profiles if it's a branch login
-      const responseHeaders = { ...corsHeaders };
+      const responseHeaders = { ...corsHeaders, 'X-Vamsha-Masked': masked ? '1' : '0' };
       if (auth.authorized && auth.role === 'branch' && auth.rootPid) {
         parsedProfiles = getReachableProfiles(parsedProfiles, auth.rootPid);
         responseHeaders['X-Active-Branch-Id'] = auth.branchId;
@@ -531,7 +564,7 @@ export async function onRequest(context) {
       }
 
       // Expose headers for CORS
-      responseHeaders['Access-Control-Expose-Headers'] = 'X-Active-Branch-Id, X-Active-Branch-Root-Pid';
+      responseHeaders['Access-Control-Expose-Headers'] = 'X-Active-Branch-Id, X-Active-Branch-Root-Pid, X-Vamsha-Masked';
 
       return new Response(JSON.stringify(parsedProfiles), { headers: responseHeaders });
     }
@@ -746,6 +779,10 @@ export async function onRequest(context) {
           if (!await isAuthorized(request, env, 'admin')) {
             return new Response(JSON.stringify({ error: 'Unauthorized admin credentials.' }), { status: 401, headers: corsHeaders });
           }
+          if (hasMaskedValues(body)) {
+            return new Response(JSON.stringify({ error: 'Refusing to save masked public data. Reload after admin login to load full details first.' }), { status: 400, headers: corsHeaders });
+          }
+          body.forEach(p => { if (p) delete p._masked; });
 
           let oldProfiles = await readProfiles(env) || [];
           // Server-side PID allocation for new profiles without a PID.
