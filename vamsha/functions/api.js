@@ -298,34 +298,43 @@ async function d1Migrated(env){
   }catch(e){ return false; }
 }
 async function kvJson(env,key,fallback){
-  try{ const v=await env.VAMSHA_KV.get(key); return v?JSON.parse(v):fallback; }catch(e){ return fallback; }
+  try{ if(!env.VAMSHA_KV) return fallback; const v=await env.VAMSHA_KV.get(key); return v?JSON.parse(v):fallback; }catch(e){ return fallback; }
 }
 async function readProfiles(env){
   if(await d1Migrated(env)){
-    const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM profiles ORDER BY pid").all();
-    return results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+    try{
+      const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM profiles ORDER BY pid").all();
+      const rows=results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+      if(rows.length) return rows;
+    }catch(e){ /* D1 read failed: fall through to KV mirror */ }
   }
   const v=await kvJson(env,'profiles',null);
   return Array.isArray(v)?v:null;
 }
 async function readSettings(env){
   if(await d1Migrated(env)){
-    const row=await env.VAMSHA_DB.prepare("SELECT data FROM settings WHERE key='settings'").first();
-    if(row){ try{return JSON.parse(row.data)}catch(e){} }
+    try{
+      const row=await env.VAMSHA_DB.prepare("SELECT data FROM settings WHERE key='settings'").first();
+      if(row){ try{return JSON.parse(row.data)}catch(e){} }
+    }catch(e){ /* fall through to KV mirror */ }
   }
   return kvJson(env,'settings',null);
 }
 async function readPending(env){
   if(await d1Migrated(env)){
-    const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM pending ORDER BY submitted_at").all();
-    return results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+    try{
+      const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM pending ORDER BY submitted_at").all();
+      return results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+    }catch(e){ /* fall through to KV mirror */ }
   }
   const v=await kvJson(env,'pending',[]); return Array.isArray(v)?v:[];
 }
 async function readHistory(env){
   if(await d1Migrated(env)){
-    const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM history ORDER BY id").all();
-    return results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+    try{
+      const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM history ORDER BY id").all();
+      return results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+    }catch(e){ /* fall through to KV mirror */ }
   }
   const v=await kvJson(env,'history',[]); return Array.isArray(v)?v:[];
 }
@@ -361,12 +370,12 @@ async function writeProfiles(env,newProfiles,oldProfiles){
       if(!newPids.has(pid)) stmts.push(env.VAMSHA_DB.prepare("DELETE FROM profiles WHERE pid=?").bind(pid));
     for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
   }
-  await env.VAMSHA_KV.put('profiles',JSON.stringify(newProfiles));
+  if(env.VAMSHA_KV) await env.VAMSHA_KV.put('profiles',JSON.stringify(newProfiles));
 }
 async function writeSettings(env,settings){
   if(env.VAMSHA_DB && await d1Migrated(env))
     await env.VAMSHA_DB.prepare("INSERT INTO settings(key,data) VALUES('settings',?) ON CONFLICT(key) DO UPDATE SET data=excluded.data").bind(JSON.stringify(settings)).run();
-  await env.VAMSHA_KV.put('settings',JSON.stringify(settings));
+  if(env.VAMSHA_KV) await env.VAMSHA_KV.put('settings',JSON.stringify(settings));
 }
 async function writePending(env,pending){
   if(env.VAMSHA_DB && await d1Migrated(env)){
@@ -374,7 +383,7 @@ async function writePending(env,pending){
     for(const s of pending) stmts.push(env.VAMSHA_DB.prepare("INSERT OR REPLACE INTO pending(pending_id,data,submitted_at) VALUES(?,?,?)").bind(s.pendingId||'',JSON.stringify(s),s.submittedAt||''));
     for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
   }
-  await env.VAMSHA_KV.put('pending',JSON.stringify(pending));
+  if(env.VAMSHA_KV) await env.VAMSHA_KV.put('pending',JSON.stringify(pending));
 }
 async function appendHistory(env,entries){
   if(!entries.length) return;
@@ -383,7 +392,7 @@ async function appendHistory(env,entries){
     for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
   }
   const existing=await kvJson(env,'history',[]);
-  await env.VAMSHA_KV.put('history',JSON.stringify([...(Array.isArray(existing)?existing:[]),...entries]));
+  if(env.VAMSHA_KV) await env.VAMSHA_KV.put('history',JSON.stringify([...(Array.isArray(existing)?existing:[]),...entries]));
 }
 // Idempotent KV -> D1 copy. Safe to run repeatedly; D1 rows are upserted.
 async function migrateKvToD1(env){
@@ -424,8 +433,8 @@ export async function onRequest(context) {
 
   // Initialize KV Namespace check
   const KV = env.VAMSHA_KV;
-  if (!KV) {
-    return new Response(JSON.stringify({ error: 'Cloudflare KV namespace "VAMSHA_KV" is not bound to this project.' }), {
+  if (!KV && !env.VAMSHA_DB) {
+    return new Response(JSON.stringify({ error: 'No data store bound: add KV binding VAMSHA_KV and/or D1 binding VAMSHA_DB to this environment (Production and Preview separately) in Cloudflare Pages Settings > Bindings, then redeploy.' }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' }
     });
@@ -503,7 +512,7 @@ export async function onRequest(context) {
             const fetchedText = await fallbackRes.text();
             try {
               parsedProfiles = JSON.parse(fetchedText);
-              await KV.put('profiles', fetchedText);
+              if(KV) await KV.put('profiles', fetchedText);
             } catch (jsonErr) {
               parsedProfiles = [];
             }
