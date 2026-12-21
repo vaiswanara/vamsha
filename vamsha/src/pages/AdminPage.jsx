@@ -10,6 +10,7 @@ import SettingsEditor from '../components/SettingsEditor';
 import CloudinaryUpload from '../components/CloudinaryUpload';
 import PendingReview from '../components/PendingReview';
 import { saveProfiles, isStaticHosting } from '../lib/api';
+import { buildPersonDetails } from '../lib/personOptions.js';
 import { getAdminPassword, clearAdminPassword } from '../components/AdminGate';
 
 
@@ -604,8 +605,14 @@ const AdminPage = ({ profiles, setProfiles, savedProfilesBaseline, setSavedProfi
 
         {activeTab === 'list' && (() => {
           const query = listSearch.trim().toLowerCase();
+          const personDetails = buildPersonDetails(profiles);
           const sorted = [...profiles]
-            .filter(p => !query || `${p.firstName || ''} ${p.surName || ''} ${p.pid || ''} ${p.gotram || ''}`.toLowerCase().includes(query))
+            .filter(p => {
+              if (!query) return true;
+              const detail = personDetails.get(p.pid) || {};
+              return `${p.firstName || ''} ${p.surName || ''} ${p.pid || ''} ${detail.gotram || ''} ${detail.fatherName || ''}`
+                .toLowerCase().includes(query);
+            })
             .sort((a, b) => `${a.firstName} ${a.surName}`.localeCompare(`${b.firstName} ${b.surName}`));
           const PAGE_SIZE = 50;
           const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
@@ -640,6 +647,11 @@ const AdminPage = ({ profiles, setProfiles, savedProfilesBaseline, setSavedProfi
                   {profile.isDeceased && (
                     <span style={{ marginLeft: '0.5rem', fontSize: '1rem' }} title="Deceased">🪔</span>
                   )}
+                  {personDetails.get(profile.pid)?.gotram && (
+                    <div style={{ fontSize: '0.78rem', color: '#666', marginTop: '3px' }}>
+                      <strong>Gotram:</strong> {personDetails.get(profile.pid).gotram}
+                    </div>
+                  )}
                   {(fatherText || motherText) && (
                     <div style={{ fontSize: '0.78rem', color: '#666', marginTop: '3px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                       {fatherText && <span><strong>Father:</strong> {fatherText}</span>}
@@ -661,7 +673,7 @@ const AdminPage = ({ profiles, setProfiles, savedProfilesBaseline, setSavedProfi
                   type="search"
                   value={listSearch}
                   onChange={(e) => { setListSearch(e.target.value); setListPage(1); }}
-                  placeholder="Search name, PID or gotram…"
+                  placeholder="Search name, father, PID or gotram…"
                   aria-label="Search profiles"
                   style={{ flex: '1 1 260px', padding: '0.65rem 0.9rem', borderRadius: '8px', border: '1.5px solid #ddd', fontSize: '0.95rem' }}
                 />

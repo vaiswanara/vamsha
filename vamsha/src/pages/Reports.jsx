@@ -3,6 +3,7 @@ import {
   Users, BarChart2, Calendar, FileText, GitBranch, ArrowRight, Printer, Heart, AlertTriangle, ChevronDown, ChevronRight
 } from 'lucide-react';
 import SearchableSelect from '../components/SearchableSelect';
+import { buildPersonOptions } from '../lib/personOptions.js';
 import { 
   getPerson, getChildrenIds, getGender, getSiblings, getParents, getGrandParents,
   getRelationshipCode, findRelationship, parseDate, resolveRelationName
@@ -75,12 +76,9 @@ const Reports = ({ profiles, setFocusedPid }) => {
   // -------------------------------------------------------------
 
   const personOptions = useMemo(() => {
-    return [...profiles]
-      .sort((a, b) => (a.firstName || '').localeCompare(b.firstName || ''))
-      .map(p => ({
-        value: p.pid,
-        label: `${p.firstName} ${p.surName} (${p.pid})`
-      }));
+    const subset = [...profiles]
+      .sort((a, b) => (a.firstName || '').localeCompare(b.firstName || ''));
+    return buildPersonOptions(profiles, subset);
   }, [profiles]);
 
   const handleSelectPerson = (e) => {

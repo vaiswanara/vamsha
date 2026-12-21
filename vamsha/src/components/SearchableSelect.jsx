@@ -10,11 +10,14 @@ const SearchableSelect = ({ options, value, onChange, placeholder = '-- Select -
 
   // Find selected option
   const selectedOption = options.find(o => o.value === value);
-  const displayLabel = selectedOption ? selectedOption.label : '';
+  const displayLabel = selectedOption
+    ? (selectedOption.sublabel ? `${selectedOption.label} · ${selectedOption.sublabel}` : selectedOption.label)
+    : '';
 
   // Filter options based on search query
   const filteredOptions = options.filter(option =>
-    (option.label || '').toLowerCase().includes(searchTerm.toLowerCase())
+    `${option.label || ''} ${option.sublabel || ''} ${option.searchText || ''}`
+      .toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   // Close dropdown on click outside
@@ -162,13 +165,18 @@ const SearchableSelect = ({ options, value, onChange, placeholder = '-- Select -
                     overflowWrap: 'anywhere'
                   }}
                   onMouseEnter={e => {
-                    if (option.value !== value) e.target.style.backgroundColor = '#f5f5f5';
+                    if (option.value !== value) e.currentTarget.style.backgroundColor = '#f5f5f5';
                   }}
                   onMouseLeave={e => {
-                    if (option.value !== value) e.target.style.backgroundColor = 'transparent';
+                    if (option.value !== value) e.currentTarget.style.backgroundColor = 'transparent';
                   }}
                 >
-                  {option.label}
+                  <div>{option.label}</div>
+                  {option.sublabel && (
+                    <div style={{ fontSize: '0.75rem', color: '#888', marginTop: '1px' }}>
+                      {option.sublabel}
+                    </div>
+                  )}
                 </div>
               ))
             )}

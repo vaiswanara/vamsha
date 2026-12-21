@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { HelpCircle, UserPlus } from 'lucide-react';
 import SearchableSelect from '../components/SearchableSelect';
+import { buildPersonOptions } from '../lib/personOptions.js';
 import { useLanguage } from '../context/LanguageContext';
 
 const HomePerson = ({ profiles, setFocusedPid, setSidebarPerson }) => {
@@ -18,13 +19,10 @@ const HomePerson = ({ profiles, setFocusedPid, setSidebarPerson }) => {
   }, [homePid, profiles]);
 
   const personOptions = useMemo(() => {
-    return [...profiles]
+    const subset = [...profiles]
       .filter(p => p.firstName && p.firstName.trim() !== '' && p.firstName.toLowerCase() !== 'unknown')
-      .sort((a, b) => (a.firstName || '').localeCompare(b.firstName || ''))
-      .map(p => ({
-        value: p.pid,
-        label: `${p.firstName} ${p.surName} (${p.pid})`
-      }));
+      .sort((a, b) => (a.firstName || '').localeCompare(b.firstName || ''));
+    return buildPersonOptions(profiles, subset);
   }, [profiles]);
 
   const handlePersonChange = (e) => {
