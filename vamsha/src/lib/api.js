@@ -202,6 +202,7 @@ export async function fetchProfiles(password) {
   if (Array.isArray(data)) {
     data.activeBranchId = res.headers.get('X-Active-Branch-Id') || null;
     data.activeBranchRootPid = res.headers.get('X-Active-Branch-Root-Pid') || null;
+    data.masked = res.headers.get('X-Vamsha-Masked') === '1';
   }
   return data;
 }

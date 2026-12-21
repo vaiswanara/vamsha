@@ -44,12 +44,17 @@ export default function DecryptionGate({ rawData, loadError, onDecrypt, children
   );
 
   const hasSession = !!getSessionToken();
-  const isLocked = isEncrypted || (!isStatic && !hasSession && (requireLockOnPhp || isAuthError));
+  // Public masked view: dynamic hosting no longer locks the whole tree.
+  // Unauthenticated visitors see server-masked details; the banner below
+  // offers family login to reveal full details. Only static encrypted
+  // data still uses the full lock screen.
+  const isLocked = isEncrypted;
 
   const adminEmail = window.VAMSHA_CONFIG?.adminContactEmail || '';
   const adminPhone = window.VAMSHA_CONFIG?.adminContactPhone || '';
 
   const [decryptedData, setDecryptedData] = useState(null);
+  const showRevealPrompt = !isStatic && !hasSession && !(decryptedData && !decryptedData.masked);
   const [pwd, setPwd] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState('');
@@ -122,9 +127,39 @@ export default function DecryptionGate({ rawData, loadError, onDecrypt, children
     return null;
   }
 
-  // If not locked or already successfully decrypted/verified, render children
+  // Public masked view: render the tree, with a login prompt to reveal
+  // the masked sensitive details (phone, birth date, rashi, nakshatra).
   if (!isLocked || decryptedData) {
-    return children;
+    if (!showRevealPrompt) return children;
+    return (
+      <>
+        <div style={{
+          display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center',
+          justifyContent: 'center', padding: '0.7rem 1rem',
+          background: '#FFF8E6', borderBottom: '1px solid #EFE0C0',
+          fontSize: '0.88rem', color: '#6b5510', textAlign: 'center',
+        }}>
+          <span>🔒 Phone, birth date, rashi and nakshatra are masked. Enter the family password to view full details.</span>
+          <form onSubmit={handleSubmit} style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+            <input
+              type={showPwd ? 'text' : 'password'}
+              value={pwd}
+              onChange={(e) => { setPwd(e.target.value); setError(''); }}
+              placeholder="Family password"
+              disabled={verifying}
+              style={{ padding: '0.45rem 0.7rem', borderRadius: '8px', border: '1px solid #D8C9A3', fontSize: '0.88rem' }}
+            />
+            <button type="submit" disabled={!pwd.trim() || verifying} style={{
+              padding: '0.45rem 0.9rem', borderRadius: '8px', border: 'none',
+              background: 'linear-gradient(135deg, var(--color-maroon, #63131D), #9C2A35)',
+              color: 'white', fontWeight: 600, cursor: pwd.trim() && !verifying ? 'pointer' : 'not-allowed',
+            }}>{verifying ? 'Unlocking…' : 'Unlock'}</button>
+          </form>
+          {error && <span style={{ color: '#c0392b' }}>⚠️ {error}</span>}
+        </div>
+        {children}
+      </>
+    );
   }
 
 

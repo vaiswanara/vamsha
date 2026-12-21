@@ -109,3 +109,15 @@ This project is shared for personal and family use. Please ensure you respect pr
   1. Cloudflare Pages → Settings → Bindings → D1 database: variable `VAMSHA_DB`, database `vamsha-db`. Redeploy.
   2. Login as admin, then POST `/api` with `{"action":"migrate_kv_to_d1"}` and the admin session token.
   3. Check with `{"action":"d1_status"}` — counts should match KV.
+
+## Public masked view
+
+- No login is needed to view the tree (names, parents, gotram, photo, email).
+- Sensitive fields are masked **server-side** in `functions/api.js` for
+  unauthenticated requests, so raw values never reach the browser:
+  phone `94820*****`, birth date `**-***-*****`, birth time `**:**`,
+  rashi/nakshatra `*****`, death date keeps only the year, notes hidden.
+- Family/admin/branch login reveals full details. The app shows a banner
+  with a family-password prompt to unlock.
+- Saving masked public data is refused by the API, so masked placeholders
+  can never overwrite real data.

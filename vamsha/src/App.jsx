@@ -361,7 +361,7 @@ function App() {
           // No unsaved local changes, sync automatically in background!
           setProfiles(latestData);
           setSavedProfilesBaseline(latestData);
-          localStorage.setItem('vamsha_local_profiles', JSON.stringify(latestData));
+          if (!latestData.masked) localStorage.setItem('vamsha_local_profiles', JSON.stringify(latestData));
           setUpdateAvailable(false);
           console.log('Background sync complete: Loaded fresh profiles from server.');
         } else {
@@ -403,7 +403,7 @@ function App() {
       setSavedProfilesBaseline(data);
       setUpdateAvailable(false);
       setLocalDraftConflict(null);
-      localStorage.setItem('vamsha_local_profiles', JSON.stringify(data));
+      if (!data.masked) localStorage.setItem('vamsha_local_profiles', JSON.stringify(data));
       setLoadError(null);
     } catch (err) {
       console.warn('Could not sync remote profiles:', err.message);
@@ -492,6 +492,11 @@ function App() {
       }
     }
 
+    // A masked public copy must never be treated as a local draft.
+    if (localDraft && Array.isArray(localDraft) && localDraft.some(p => p && p._masked)) {
+      localDraft = null;
+      localStorage.removeItem('vamsha_local_profiles');
+    }
     if (localDraft) {
       if (JSON.stringify(decryptedData) !== JSON.stringify(localDraft)) {
         // Mismatch between server data and local draft
