@@ -57,7 +57,8 @@
     "children": "Children",
     "none": "None",
     "set_as_home": "Set as Main Profile",
-    "home_badge": "Main Profile"
+    "home_badge": "Main Profile",
+    "masked_note": "Note: Login to view the masked details (date of birth, phone, Nakshatram, Rashi)."
   },
   "settings": {
     "title": "Settings",

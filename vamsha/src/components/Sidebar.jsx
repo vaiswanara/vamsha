@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Home } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../context/LanguageContext';
+import { getSessionToken } from '../lib/api';
 
 const Sidebar = ({ person, profiles, onClose, onSelectPerson }) => {
   const navigate = useNavigate();
@@ -142,6 +143,12 @@ const Sidebar = ({ person, profiles, onClose, onSelectPerson }) => {
               </div>
             )}
           </div>
+
+          {(person._masked || !getSessionToken()) && (
+            <p style={{ margin: '0.75rem 0 0', fontSize: '0.85rem', lineHeight: 1.5, color: '#8a6d3b', background: '#fdf6e3', border: '1px solid #f0dfae', borderRadius: '8px', padding: '0.6rem 0.75rem' }}>
+              {t('sidebar.masked_note')}
+            </p>
+          )}
 
           <div className="sidebar-section-title" style={{ marginTop: '1rem' }}>{t('sidebar.family')}</div>
 
