@@ -215,63 +215,20 @@ function SplashScreen() {
       inset: 0,
       zIndex: 99999,
       display: 'flex',
-      flexDirection: 'column',
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: '#ffffff',
-      fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+      backgroundColor: '#ffffff'
     }}>
-      <style>{`
-        @keyframes pulseLogo {
-          0% { transform: scale(1); opacity: 0.95; }
-          50% { transform: scale(1.05); opacity: 1; }
-          100% { transform: scale(1); opacity: 0.95; }
-        }
-        @keyframes rotateRing {
-          to { transform: rotate(360deg); }
-        }
-        @keyframes textSlide {
-          from { opacity: 0; transform: translateY(15px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-      `}</style>
-      
-      {/* Logo Image */}
-      <img 
-        src={logoUrl} 
-        alt="Vamsha Logo" 
+      <img
+        src={logoUrl}
+        alt="Vamsha Logo"
         style={{
-          width: '168px',
-          height: '168px',
+          width: '182px',
+          height: '182px',
           borderRadius: '50%',
-          marginBottom: '2rem',
-          animation: 'pulseLogo 2.5s infinite ease-in-out'
-        }} 
+          display: 'block'
+        }}
       />
-
-      {/* App Titles */}
-      <h1 style={{
-        color: '#63131D',
-        fontSize: '1.8rem',
-        fontWeight: 700,
-        margin: '0 0 2rem',
-        letterSpacing: '0.5em',
-        textIndent: '0.5em',
-        textTransform: 'uppercase',
-        animation: 'textSlide 1s ease-out'
-      }}>
-        VAMSHA
-      </h1>
-
-      {/* Loading spinner */}
-      <div style={{
-        width: '28px',
-        height: '28px',
-        borderRadius: '50%',
-        border: '3px solid rgba(99, 19, 29, 0.1)',
-        borderTopColor: '#63131D',
-        animation: 'rotateRing 1s linear infinite'
-      }} />
     </div>
   );
 }
