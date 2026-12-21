@@ -121,3 +121,18 @@ This project is shared for personal and family use. Please ensure you respect pr
   with a family-password prompt to unlock.
 - Saving masked public data is refused by the API, so masked placeholders
   can never overwrite real data.
+
+## Backup / Restore (Admin)
+
+Admin → Settings → Backup / Restore → **Full Backup** card:
+
+- Shows last backup date/version, current counts, and automatic-backup status.
+  Every save is mirrored from D1 to KV automatically; before any restore a
+  pre-restore snapshot is kept on the server (`backup_pre_restore` in KV).
+- **Download Full Backup** saves one JSON file with profiles, settings,
+  pending submissions and history (backup format version 1). It contains
+  private family details — keep it safe, never share publicly or commit it.
+- **Restore Full Backup** validates the file first (app, version, unique
+  PIDs, counts, no masked public data), shows counts, and asks for
+  confirmation before replacing data. Old `data.json` profile arrays are
+  also accepted.
