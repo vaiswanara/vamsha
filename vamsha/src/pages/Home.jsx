@@ -78,12 +78,12 @@ const Home = ({ profiles, deferredPrompt, setDeferredPrompt, activeBranchId, onL
         {/* Site Header: Logo & Title */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginBottom: '2.5rem' }}>
           <img
-            src={`${import.meta.env.BASE_URL}icons/icon-maskable-512.png`}
+            src={`${import.meta.env.BASE_URL}icons/logo.svg`}
             alt="Vamsha Logo"
             style={{
-              width: '110px',
-              height: '110px',
-              objectFit: 'contain',
+              width: '118px',
+              height: '118px',
+              borderRadius: '50%',
               marginBottom: '1.25rem',
               filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.06))'
             }}
