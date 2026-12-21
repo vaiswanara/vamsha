@@ -292,7 +292,7 @@ const Home = ({ profiles, deferredPrompt, setDeferredPrompt, activeBranchId, onL
           letterSpacing: '0.5px',
           marginTop: '0.25rem'
         }}>
-          App Version : {import.meta.env.VITE_APP_VERSION || '1.3.0'}
+          App Version : {import.meta.env.VITE_APP_VERSION || '1.4.0'}
         </span>
       </div>
     </div>
