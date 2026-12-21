@@ -52,50 +52,16 @@
         inset: 0;
         z-index: 99999;
         display: flex;
-        flex-direction: column;
         align-items: center;
         justify-content: center;
         background-color: #ffffff;
-        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       ">
-      <!-- Logo Image -->
       <img src="icons/logo.svg" alt="Vamsha Logo" style="
-          width: 168px;
-          height: 168px;
+          width: 182px;
+          height: 182px;
           border-radius: 50%;
-          margin-bottom: 2rem;
+          display: block;
         " />
-
-      <!-- App Titles -->
-      <h1 style="
-          color: #63131D;
-          margin: 0 0 2rem;
-          font-size: 1.8rem;
-          font-weight: 700;
-          letter-spacing: 0.5em;
-          text-indent: 0.5em;
-          text-transform: uppercase;
-        ">
-        VAMSHA
-      </h1>
-
-      <!-- Spinner -->
-      <div style="
-          width: 28px;
-          height: 28px;
-          border-radius: 50%;
-          border: 3px solid rgba(99, 19, 29, 0.1);
-          border-top-color: #63131D;
-          animation: spin-ring 1s linear infinite;
-        "></div>
-
-      <style>
-        @keyframes spin-ring {
-          to {
-            transform: rotate(360deg);
-          }
-        }
-      </style>
     </div>
   </div>
   <script type="module" src="/src/main.jsx"></script>
