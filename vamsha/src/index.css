@@ -1577,3 +1577,21 @@ input:checked+.slider:before {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+
+/* Mobile person search: Name / S/o… / Gotra on separate rows, no cropping */
+.person-option-name,
+.person-option-detail,
+.person-option-relation,
+.person-option-gotra {
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+@media (max-width: 768px) {
+  .person-option-name { display: block; line-height: 1.35; }
+  .person-option-detail { display: block; line-height: 1.4; }
+  .person-option-relation { display: block; }
+  .person-option-separator { display: none; }
+  .person-option-gotra { display: block; }
+}

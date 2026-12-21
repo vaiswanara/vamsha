@@ -111,7 +111,9 @@ const SearchableSelect = ({ options, value, onChange, placeholder = '-- Select -
             maxHeight: '260px',
             display: 'flex',
             flexDirection: 'column',
-            boxSizing: 'border-box'
+            boxSizing: 'border-box',
+            maxWidth: 'calc(100vw - 16px)',
+            overflowX: 'hidden'
           }}
         >
           {/* Autocomplete Input */}
@@ -171,9 +173,15 @@ const SearchableSelect = ({ options, value, onChange, placeholder = '-- Select -
                     if (option.value !== value) e.currentTarget.style.backgroundColor = 'transparent';
                   }}
                 >
-                  <div>{option.label}</div>
-                  {option.sublabel && (
-                    <div style={{ fontSize: '0.75rem', color: '#888', marginTop: '1px' }}>
+                  <div className="person-option-name">{option.label}</div>
+                  {(option.relationText || option.gotram) ? (
+                    <div className="person-option-detail" style={{ fontSize: '0.75rem', color: '#888', marginTop: '1px' }}>
+                      {option.relationText && <span className="person-option-relation">{option.relationText}</span>}
+                      {option.relationText && option.gotram && <span className="person-option-separator"> · </span>}
+                      {option.gotram && <span className="person-option-gotra">{option.gotram}</span>}
+                    </div>
+                  ) : option.sublabel && (
+                    <div className="person-option-detail" style={{ fontSize: '0.75rem', color: '#888', marginTop: '1px' }}>
                       {option.sublabel}
                     </div>
                   )}
