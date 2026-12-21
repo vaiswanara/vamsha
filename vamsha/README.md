@@ -1,5 +1,7 @@
 # Vamsha (వంశ) — Multilingual Family Tree & Genealogy Portal
 
+> **Version 1.4.0** — Server-side passwords (Cloudflare secrets), D1 database, public masked view (login to reveal sensitive details), menu Login (admin opens Admin page), faster loading with circular SVG logo, search with S/o · D/o · W/o · H/o, and full backup/restore.
+
 Vamsha is a secure, modern, self-hosted web application designed to preserve, visualize, and celebrate family lineages. It offers a rich, interactive frontend built in **React** & **Vite**, accompanied by a lightweight server-side PHP backend and optional zero-cost client-side encrypted static hosting.
 
 With support for multiple regional languages (English, Telugu, and Kannada), astrological details, automatically computed relationships, and PWA capabilities, Vamsha is the ultimate tool for distributing and managing family histories.
