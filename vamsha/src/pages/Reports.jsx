@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import html2canvas from 'html2canvas';
 import { 
   Users, BarChart2, Calendar, FileText, GitBranch, ArrowRight, Printer, Heart, AlertTriangle, ChevronDown, ChevronRight
 } from 'lucide-react';
@@ -124,6 +123,7 @@ const Reports = ({ profiles, setFocusedPid }) => {
 
       await new Promise(resolve => setTimeout(resolve, 200));
 
+      const { default: html2canvas } = await import('html2canvas');
       const canvas = await html2canvas(el, {
         useCORS: true,
         scale: safeScale,

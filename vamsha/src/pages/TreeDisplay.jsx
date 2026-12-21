@@ -1,7 +1,5 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Info, Home, UserCheck, Search, X } from 'lucide-react';
-import html2canvas from 'html2canvas';
-import initialData from '../data.json';
 import Sidebar from '../components/Sidebar';
 import SearchableSelect from '../components/SearchableSelect';
 import { useLanguage } from '../context/LanguageContext';
@@ -86,7 +84,7 @@ const VerticalConnector = () => (
 );
 
 const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sidebarPerson, setSidebarPerson }) => {
-  const profiles = profilesProp || initialData;
+  const profiles = profilesProp || []; // server data only; no bundled fallback
   const { t } = useLanguage();
   const treeRef = useRef(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -124,6 +122,7 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
     setIsExportingMode(true);
     try {
       await new Promise(resolve => setTimeout(resolve, 150));
+      const { default: html2canvas } = await import('html2canvas');
       const canvas = await html2canvas(treeRef.current, {
         useCORS: true,
         scale: 3, // High resolution scale factor

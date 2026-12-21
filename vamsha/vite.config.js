@@ -946,7 +946,21 @@ export default defineConfig(({ command, mode }) => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
+          // Do not precache large/heavy assets on first visit; they are
+          // runtime-cached below after first use.
+          globIgnores: [
+            'icons/splash.png', 'icons/male_icon.png', 'icons/female_icon.png',
+            'icons/icon-512.png', 'icons/icon-maskable-512.png',
+            'assets/html2canvas-*.js', 'assets/AdminPage-*.js',
+            'assets/Reports-*.js', 'assets/CloudinaryUpload-*.js',
+          ],
           runtimeCaching: [
+            {
+              urlPattern: /\/assets\/.*\.js$/i,
+              handler: 'StaleWhileRevalidate',
+              options: { cacheName: 'vamsha-lazy-chunks',
+                expiration: { maxEntries: 60, maxAgeSeconds: 30 * 24 * 60 * 60 } }
+            },
             {
               // Cache external profile pictures (GitHub raw URLs or others)
               urlPattern: /^https:\/\/.*\/photos\/.*\.(?:png|jpg|jpeg|webp)$/i,
@@ -976,14 +990,12 @@ export default defineConfig(({ command, mode }) => {
             }
           ]
         },
+        // Lean precache: only the app shell + small logo. Large icons,
+        // splash and gender avatars are runtime-cached on first use
+        // instead of blocking the first visit (~2.6 MB saved).
         includeAssets: [
-          'favicon.svg',
-          'icons/male_icon.png',
-          'icons/female_icon.png',
+          'icons/logo.svg',
           'icons/icon-192.png',
-          'icons/icon-512.png',
-          'icons/icon-maskable-512.png',
-          'icons/splash.png',
         ],
         manifest: {
           name: `${env.VITE_APP_TITLE || 'Vamsha'} - Family Tree`,

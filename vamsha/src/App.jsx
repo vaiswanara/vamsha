@@ -1,23 +1,23 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
-import TreeDisplay from './pages/TreeDisplay';
-import AdminPage from './pages/AdminPage';
-import Birthdays from './pages/Birthdays';
+const TreeDisplay = lazy(() => import('./pages/TreeDisplay'));
+const AdminPage = lazy(() => import('./pages/AdminPage'));
+const Birthdays = lazy(() => import('./pages/Birthdays'));
 import HomePage from './pages/Home';
-import HomePerson from './pages/HomePerson';
-import Reports from './pages/Reports';
-import UserSettings from './pages/UserSettings';
-import Memories from './pages/Memories';
-import Timeline from './pages/Timeline';
-import MenuPage from './pages/MenuPage';
-import Dashboard from './pages/Dashboard';
+const HomePerson = lazy(() => import('./pages/HomePerson'));
+const Reports = lazy(() => import('./pages/Reports'));
+const UserSettings = lazy(() => import('./pages/UserSettings'));
+const Memories = lazy(() => import('./pages/Memories'));
+const Timeline = lazy(() => import('./pages/Timeline'));
+const MenuPage = lazy(() => import('./pages/MenuPage'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
 import AdminGate from './components/AdminGate';
 import { fetchProfiles, isAdminSession, clearSession, getSessionToken, getSessionRole, loginWithPassword } from './lib/api';
 import { Home as HomeIcon, Settings, GitBranch, Cake, User, RefreshCw, BarChart2, BookOpen, Calendar, Menu as MenuIcon, LogIn, LogOut } from 'lucide-react';
 import { useLanguage } from './context/LanguageContext';
 import DecryptionGate from './components/DecryptionGate';
-import CloudinaryUpload from './components/CloudinaryUpload';
-import MemberSubmission from './pages/MemberSubmission';
+const CloudinaryUpload = lazy(() => import('./components/CloudinaryUpload'));
+const MemberSubmission = lazy(() => import('./pages/MemberSubmission'));
 import { decryptData } from './lib/crypto';
 import { getReachableProfiles } from './lib/relationshipEngine';
 function getFirstValidPid(profilesArray) {
@@ -111,7 +111,7 @@ function Navigation({ profiles, setFocusedPid, setSidebarPerson, isAdmin }) {
   // Hide top header on mobile screens for all pages
   const headerClass = 'app-header app-header-hidden-mobile';
 
-  const logoUrl = `${import.meta.env.BASE_URL}icons/icon-192.png`;
+  const logoUrl = `${import.meta.env.BASE_URL}icons/logo.svg`;
 
   return (
     <header className={headerClass}>
@@ -119,7 +119,7 @@ function Navigation({ profiles, setFocusedPid, setSidebarPerson, isAdmin }) {
         <img 
           src={logoUrl} 
           alt="Vamsha Logo" 
-          style={{ width: '28px', height: '28px', objectFit: 'contain' }} 
+          className="brand-logo" style={{ width: '34px', height: '34px' }} 
         />
         <h1 style={{ margin: 0, lineHeight: 1 }}>{title}</h1>
       </div>
@@ -208,7 +208,7 @@ function MobileBottomNav({ profiles, focusedPid, setFocusedPid, sidebarPerson, s
 
 
 function SplashScreen() {
-  const logoUrl = `${import.meta.env.BASE_URL}icons/icon-maskable-512.png`;
+  const logoUrl = `${import.meta.env.BASE_URL}icons/logo.svg`;
   return (
     <div style={{
       position: 'fixed',
@@ -241,9 +241,9 @@ function SplashScreen() {
         src={logoUrl} 
         alt="Vamsha Logo" 
         style={{
-          width: '196px',
-          height: '196px',
-          objectFit: 'contain',
+          width: '168px',
+          height: '168px',
+          borderRadius: '50%',
           marginBottom: '2rem',
           animation: 'pulseLogo 2.5s infinite ease-in-out'
         }} 
@@ -489,7 +489,7 @@ function App() {
   useEffect(() => {
     const timer = setTimeout(() => {
       setShowSplash(false);
-    }, 3000);
+    }, 700);
     return () => clearTimeout(timer);
   }, []);
 
@@ -790,6 +790,7 @@ function App() {
         </div>
       )}
       <main className="container">
+        <Suspense fallback={<div className="page-loading" role="status">Loading…</div>}>
         <Routes>
           <Route path="/" element={
             <HomePage 
@@ -858,6 +859,7 @@ function App() {
           <Route path="/cloudinary-test" element={<CloudinaryUpload />} />
           <Route path="/submit-details" element={<MemberSubmission profiles={profiles} />} />
         </Routes>
+        </Suspense>
       </main>
       <MobileBottomNav 
         profiles={visibleProfiles}
