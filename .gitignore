@@ -28,3 +28,12 @@ Thumbs.db
 data_before_migration.json
 vamsha_db/migrated_data_bak.json
 data_migration/
+
+# Old plaintext family data (live data is in Cloudflare D1/KV)
+vamsha_db/data.json
+vamsha_db/history.json
+vamsha_db/settings.json
+vamsha_db/pending_submissions.json
+vamsha/src/data.json
+vamsha/src/pending_submissions.json
+scripts/pid_mapping_log.json
