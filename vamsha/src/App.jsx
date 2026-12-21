@@ -12,8 +12,8 @@ import Timeline from './pages/Timeline';
 import MenuPage from './pages/MenuPage';
 import Dashboard from './pages/Dashboard';
 import AdminGate from './components/AdminGate';
-import { fetchProfiles, isAdminSession, clearSession } from './lib/api';
-import { Home as HomeIcon, Settings, GitBranch, Cake, User, RefreshCw, BarChart2, BookOpen, Calendar, Menu as MenuIcon } from 'lucide-react';
+import { fetchProfiles, isAdminSession, clearSession, getSessionToken, getSessionRole, loginWithPassword } from './lib/api';
+import { Home as HomeIcon, Settings, GitBranch, Cake, User, RefreshCw, BarChart2, BookOpen, Calendar, Menu as MenuIcon, LogIn, LogOut } from 'lucide-react';
 import { useLanguage } from './context/LanguageContext';
 import DecryptionGate from './components/DecryptionGate';
 import CloudinaryUpload from './components/CloudinaryUpload';
@@ -26,6 +26,66 @@ function getFirstValidPid(profilesArray) {
   return valid ? valid.pid : profilesArray[0].pid;
 }
 
+
+function AuthMenuButton({ mobile = false }) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [pwd, setPwd] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const loggedIn = !!getSessionToken();
+  const role = getSessionRole();
+  const roleLabel = role ? role.charAt(0).toUpperCase() + role.slice(1) : '';
+  const handleLogout = () => {
+    localStorage.removeItem('vamsha_active_branch_id');
+    localStorage.removeItem('vamsha_active_branch_root_pid');
+    clearSession();
+    window.location.reload();
+  };
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    if (!pwd.trim() || busy) return;
+    setBusy(true); setError('');
+    try {
+      const session = await loginWithPassword(pwd.trim());
+      setPwd(''); setOpen(false);
+      if (session.role === 'admin') {
+        navigate('/admin');
+        setTimeout(() => window.location.reload(), 50);
+      } else {
+        window.location.reload();
+      }
+    } catch (err) {
+      setError('Wrong password. Please try again.');
+      setPwd('');
+    } finally { setBusy(false); }
+  };
+  const modal = open && (
+    <div onClick={() => setOpen(false)} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.45)', zIndex:100000, display:'flex', alignItems:'center', justifyContent:'center', padding:'1rem' }}>
+      <form onSubmit={handleLogin} onClick={(e)=>e.stopPropagation()} style={{ background:'#fff', borderRadius:'14px', padding:'1.4rem', width:'100%', maxWidth:'340px', boxShadow:'0 12px 40px rgba(0,0,0,0.25)', textAlign:'center' }}>
+        <h3 style={{ margin:'0 0 0.4rem', color:'var(--color-maroon, #63131D)' }}>Login</h3>
+        <p style={{ margin:'0 0 1rem', fontSize:'0.88rem', color:'#666' }}>Family password reveals full details. Admin password opens the Admin page.</p>
+        <input type="password" autoFocus value={pwd} onChange={(e)=>{setPwd(e.target.value);setError('');}} placeholder="Password" disabled={busy}
+          style={{ width:'100%', boxSizing:'border-box', padding:'0.65rem 0.8rem', borderRadius:'8px', border:'1px solid #D8C9A3', fontSize:'1rem', marginBottom:'0.7rem' }} />
+        {error && <p style={{ color:'#c0392b', fontSize:'0.88rem', margin:'0 0 0.7rem' }}>⚠️ {error}</p>}
+        <button type="submit" disabled={!pwd.trim()||busy} style={{ width:'100%', padding:'0.65rem', borderRadius:'8px', border:'none', background:'linear-gradient(135deg, var(--color-maroon, #63131D), #9C2A35)', color:'#fff', fontWeight:700, cursor:pwd.trim()&&!busy?'pointer':'not-allowed' }}>{busy?'Logging in…':'Login'}</button>
+        <button type="button" onClick={()=>setOpen(false)} style={{ width:'100%', marginTop:'0.5rem', padding:'0.55rem', borderRadius:'8px', border:'1px solid #ddd', background:'#fff', cursor:'pointer' }}>Cancel</button>
+      </form>
+    </div>
+  );
+  if (mobile) {
+    return (<>
+      <button className="nav-item-btn" onClick={loggedIn ? handleLogout : () => setOpen(true)}>
+        {loggedIn ? <LogOut size={23} /> : <LogIn size={23} />}
+        <span>{loggedIn ? `Logout${roleLabel ? ' ('+roleLabel+')' : ''}` : 'Login'}</span>
+      </button>{modal}</>);
+  }
+  return (<>
+    {loggedIn && <span style={{ alignSelf:'center', fontSize:'0.85rem', opacity:0.9 }}>{roleLabel}</span>}
+    <button onClick={loggedIn ? handleLogout : () => setOpen(true)} style={{ alignSelf:'center', display:'inline-flex', alignItems:'center', gap:'0.35rem', padding:'0.45rem 0.95rem', borderRadius:'999px', border:'1.5px solid var(--color-gold, #D3BCA2)', background:'transparent', color:'inherit', fontWeight:700, cursor:'pointer', fontSize:'0.9rem' }}>
+      {loggedIn ? <LogOut size={16} /> : <LogIn size={16} />}{loggedIn ? 'Logout' : 'Login'}
+    </button>{modal}</>);
+}
 
 function Navigation({ profiles, setFocusedPid, setSidebarPerson, isAdmin }) {
   const location = useLocation();
@@ -76,6 +136,7 @@ function Navigation({ profiles, setFocusedPid, setSidebarPerson, isAdmin }) {
         {isAdmin && (
           <Link to="/admin" className={location.pathname.includes('/admin') ? 'active' : ''}>Admin</Link>
         )}
+        <AuthMenuButton />
       </nav>
     </header>
   );
@@ -140,6 +201,7 @@ function MobileBottomNav({ profiles, focusedPid, setFocusedPid, sidebarPerson, s
         <Settings size={23} />
         <span>{t('nav.settings')}</span>
       </button>
+      <AuthMenuButton mobile />
     </div>
   );
 }
