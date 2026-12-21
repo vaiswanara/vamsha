@@ -99,3 +99,13 @@ Notes:
 
 ## 📄 License
 This project is shared for personal and family use. Please ensure you respect privacy laws and family consent policies before uploading names, phone numbers, or dates of birth online.
+
+## Stage 2: D1 data (binding `VAMSHA_DB`, database `vamsha-db`)
+
+- Tables: `profiles`, `pending`, `history`, `settings`, `meta` (created automatically; see `functions/schema.sql`).
+- Before migration the API reads/writes KV as before. After migration D1 is primary and KV is kept as a mirror/fallback, so live data is not lost.
+- Profile saves write per-profile (upsert changed, delete removed). New profiles without a PID get a server-allocated PID.
+- Migration (admin only, idempotent — safe to run again):
+  1. Cloudflare Pages → Settings → Bindings → D1 database: variable `VAMSHA_DB`, database `vamsha-db`. Redeploy.
+  2. Login as admin, then POST `/api` with `{"action":"migrate_kv_to_d1"}` and the admin session token.
+  3. Check with `{"action":"d1_status"}` — counts should match KV.
