@@ -48,7 +48,7 @@ function birthGotramByPid(profiles) {
   return result;
 }
 
-// Map pid -> { fatherName, gotram, sublabel }
+// Map pid -> { fatherName, relationName, gotram, sublabel }
 export function buildPersonDetails(profiles) {
   const list = Array.isArray(profiles) ? profiles : [];
   const byPid = new Map(list.map(p => [p.pid, p]));
@@ -69,10 +69,23 @@ export function buildPersonDetails(profiles) {
       }
     }
     const parts = [];
-    if (fatherName) parts.push(`Father: ${fatherName}`);
+    let relationName = '';
+    if (fatherName) {
+      const label = p.gender === 'Female' ? 'D/o' : 'S/o';
+      parts.push(`${label} ${fatherName}`);
+      relationName = fatherName;
+    } else if (Array.isArray(p.spouseIds) && p.spouseIds.length) {
+      const spouse = p.spouseIds.map(id => byPid.get(id)).find(Boolean);
+      const spouseName = spouse ? personFullName(spouse) : '';
+      if (spouseName) {
+        const label = p.gender === 'Female' ? 'W/o' : 'H/o';
+        parts.push(`${label} ${spouseName}`);
+        relationName = spouseName;
+      }
+    }
     if (gotram) parts.push(gotram);
     if (p.pid) parts.push(p.pid);
-    details.set(p.pid, { fatherName, gotram, sublabel: parts.join(' · ') });
+    details.set(p.pid, { fatherName, relationName, gotram, sublabel: parts.join(' · ') });
   }
   return details;
 }
@@ -91,7 +104,7 @@ export function buildPersonOptions(profiles, subset) {
       value: p.pid,
       label: `${name} (${p.pid})`,
       sublabel: detail.sublabel,
-      searchText: `${name} ${detail.fatherName} ${detail.gotram} ${p.pid || ''}`,
+      searchText: `${name} ${detail.fatherName} ${detail.relationName || ''} ${detail.gotram} ${p.pid || ''}`,
     };
   });
 }
