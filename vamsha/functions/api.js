@@ -113,9 +113,8 @@ async function verifyPassword(env, input) {
   const KV = env.VAMSHA_KV;
   if (KV) {
     try {
-      const settingsStr = await KV.get('settings');
-      if (settingsStr) {
-        const settings = JSON.parse(settingsStr);
+      const settings = await readSettings(env);
+      if (settings) {
         if (settings.familyBranches) {
           const hashed = await sha256(input);
           for (const [branchId, branchConfig] of Object.entries(settings.familyBranches)) {
@@ -268,6 +267,155 @@ async function uploadToCloudinary(fileBlob, cloudName, apiKey, apiSecret, pid = 
   return uploadRes.json();
 }
 
+
+// --- Stage 2: D1 data layer (binding VAMSHA_DB, database vamsha-db) ---
+// D1 is the primary store after migration; KV remains a fallback/mirror so
+// live data is never lost if D1 is empty or not yet migrated.
+// Tables: profiles(pid,data,updated_at), pending(pending_id,data,submitted_at),
+// history(id,pid,action,timestamp,data), settings(key,data), meta(key,value).
+let schemaReady=null;
+async function ensureSchema(env){
+  const db=env.VAMSHA_DB; if(!db) return false;
+  if(!schemaReady){
+    schemaReady=(async()=>{
+      await db.batch([
+        db.prepare("CREATE TABLE IF NOT EXISTS profiles (pid TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at TEXT)"),
+        db.prepare("CREATE TABLE IF NOT EXISTS pending (pending_id TEXT PRIMARY KEY, data TEXT NOT NULL, submitted_at TEXT)"),
+        db.prepare("CREATE TABLE IF NOT EXISTS history (id INTEGER PRIMARY KEY AUTOINCREMENT, pid TEXT, action TEXT, timestamp TEXT, data TEXT NOT NULL)"),
+        db.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, data TEXT NOT NULL)"),
+        db.prepare("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)"),
+      ]);
+      return true;
+    })().catch(e=>{ schemaReady=null; throw e; });
+  }
+  return schemaReady;
+}
+async function d1Migrated(env){
+  if(!env.VAMSHA_DB) return false;
+  try{ await ensureSchema(env);
+    const row=await env.VAMSHA_DB.prepare("SELECT value FROM meta WHERE key='migrated_at'").first();
+    return !!row;
+  }catch(e){ return false; }
+}
+async function kvJson(env,key,fallback){
+  try{ const v=await env.VAMSHA_KV.get(key); return v?JSON.parse(v):fallback; }catch(e){ return fallback; }
+}
+async function readProfiles(env){
+  if(await d1Migrated(env)){
+    const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM profiles ORDER BY pid").all();
+    return results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+  }
+  const v=await kvJson(env,'profiles',null);
+  return Array.isArray(v)?v:null;
+}
+async function readSettings(env){
+  if(await d1Migrated(env)){
+    const row=await env.VAMSHA_DB.prepare("SELECT data FROM settings WHERE key='settings'").first();
+    if(row){ try{return JSON.parse(row.data)}catch(e){} }
+  }
+  return kvJson(env,'settings',null);
+}
+async function readPending(env){
+  if(await d1Migrated(env)){
+    const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM pending ORDER BY submitted_at").all();
+    return results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+  }
+  const v=await kvJson(env,'pending',[]); return Array.isArray(v)?v:[];
+}
+async function readHistory(env){
+  if(await d1Migrated(env)){
+    const {results}=await env.VAMSHA_DB.prepare("SELECT data FROM history ORDER BY id").all();
+    return results.map(r=>{try{return JSON.parse(r.data)}catch(e){return null}}).filter(Boolean);
+  }
+  const v=await kvJson(env,'history',[]); return Array.isArray(v)?v:[];
+}
+function pidNumber(pid,prefix){
+  const m=String(pid||'').toUpperCase().match(new RegExp('^'+prefix+'(\\d+)$'));
+  return m?parseInt(m[1],10):0;
+}
+async function allocatePid(env,profiles,prefix){
+  let next=0;
+  (profiles||[]).forEach(p=>{ next=Math.max(next,pidNumber(p.pid,prefix)); });
+  if(env.VAMSHA_DB){
+    await ensureSchema(env);
+    const row=await env.VAMSHA_DB.prepare("SELECT value FROM meta WHERE key='pid_counter'").first();
+    if(row) next=Math.max(next,parseInt(row.value,10)||0);
+    next+=1;
+    await env.VAMSHA_DB.prepare("INSERT INTO meta(key,value) VALUES('pid_counter',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(String(next)).run();
+  } else next+=1;
+  return prefix+String(next).padStart(4,'0');
+}
+// Per-profile write: upsert changed, delete removed. KV mirror kept.
+async function writeProfiles(env,newProfiles,oldProfiles){
+  const now=new Date().toISOString();
+  if(env.VAMSHA_DB && await d1Migrated(env)){
+    const oldMap=new Map((oldProfiles||[]).map(p=>[p.pid,JSON.stringify(p)]));
+    const newPids=new Set(newProfiles.map(p=>p.pid));
+    const stmts=[];
+    for(const p of newProfiles){
+      const data=JSON.stringify(p);
+      if(oldMap.get(p.pid)!==data)
+        stmts.push(env.VAMSHA_DB.prepare("INSERT INTO profiles(pid,data,updated_at) VALUES(?,?,?) ON CONFLICT(pid) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at").bind(p.pid,data,now));
+    }
+    for(const pid of oldMap.keys())
+      if(!newPids.has(pid)) stmts.push(env.VAMSHA_DB.prepare("DELETE FROM profiles WHERE pid=?").bind(pid));
+    for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
+  }
+  await env.VAMSHA_KV.put('profiles',JSON.stringify(newProfiles));
+}
+async function writeSettings(env,settings){
+  if(env.VAMSHA_DB && await d1Migrated(env))
+    await env.VAMSHA_DB.prepare("INSERT INTO settings(key,data) VALUES('settings',?) ON CONFLICT(key) DO UPDATE SET data=excluded.data").bind(JSON.stringify(settings)).run();
+  await env.VAMSHA_KV.put('settings',JSON.stringify(settings));
+}
+async function writePending(env,pending){
+  if(env.VAMSHA_DB && await d1Migrated(env)){
+    const stmts=[env.VAMSHA_DB.prepare("DELETE FROM pending")];
+    for(const s of pending) stmts.push(env.VAMSHA_DB.prepare("INSERT OR REPLACE INTO pending(pending_id,data,submitted_at) VALUES(?,?,?)").bind(s.pendingId||'',JSON.stringify(s),s.submittedAt||''));
+    for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
+  }
+  await env.VAMSHA_KV.put('pending',JSON.stringify(pending));
+}
+async function appendHistory(env,entries){
+  if(!entries.length) return;
+  if(env.VAMSHA_DB && await d1Migrated(env)){
+    const stmts=entries.map(e=>env.VAMSHA_DB.prepare("INSERT INTO history(pid,action,timestamp,data) VALUES(?,?,?,?)").bind(e.pid||'',e.action||'',e.timestamp||'',JSON.stringify(e)));
+    for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
+  }
+  const existing=await kvJson(env,'history',[]);
+  await env.VAMSHA_KV.put('history',JSON.stringify([...(Array.isArray(existing)?existing:[]),...entries]));
+}
+// Idempotent KV -> D1 copy. Safe to run repeatedly; D1 rows are upserted.
+async function migrateKvToD1(env){
+  if(!env.VAMSHA_DB) throw new Error('D1 binding VAMSHA_DB is not bound to this project.');
+  await ensureSchema(env);
+  const profiles=await kvJson(env,'profiles',[]);
+  const settings=await kvJson(env,'settings',null);
+  const pending=await kvJson(env,'pending',[]);
+  const history=await kvJson(env,'history',[]);
+  const now=new Date().toISOString(); const stmts=[];
+  let maxPid=0;
+  for(const p of (Array.isArray(profiles)?profiles:[])){
+    if(!p.pid) continue;
+    maxPid=Math.max(maxPid,pidNumber(p.pid,'PID'));
+    stmts.push(env.VAMSHA_DB.prepare("INSERT INTO profiles(pid,data,updated_at) VALUES(?,?,?) ON CONFLICT(pid) DO UPDATE SET data=excluded.data,updated_at=excluded.updated_at").bind(p.pid,JSON.stringify(p),now));
+  }
+  if(settings) stmts.push(env.VAMSHA_DB.prepare("INSERT INTO settings(key,data) VALUES('settings',?) ON CONFLICT(key) DO UPDATE SET data=excluded.data").bind(JSON.stringify(settings)));
+  for(const s of (Array.isArray(pending)?pending:[]))
+    stmts.push(env.VAMSHA_DB.prepare("INSERT OR REPLACE INTO pending(pending_id,data,submitted_at) VALUES(?,?,?)").bind(s.pendingId||'',JSON.stringify(s),s.submittedAt||''));
+  for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
+  // History: replace wholesale to stay idempotent (no natural key).
+  const h=[env.VAMSHA_DB.prepare("DELETE FROM history")];
+  for(const e of (Array.isArray(history)?history:[]))
+    h.push(env.VAMSHA_DB.prepare("INSERT INTO history(pid,action,timestamp,data) VALUES(?,?,?,?)").bind(e.pid||'',e.action||'',e.timestamp||'',JSON.stringify(e)));
+  for(let i=0;i<h.length;i+=100) await env.VAMSHA_DB.batch(h.slice(i,i+100));
+  await env.VAMSHA_DB.batch([
+    env.VAMSHA_DB.prepare("INSERT INTO meta(key,value) VALUES('migrated_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(now),
+    env.VAMSHA_DB.prepare("INSERT INTO meta(key,value) VALUES('pid_counter',?) ON CONFLICT(key) DO UPDATE SET value=MAX(CAST(value AS INTEGER),CAST(excluded.value AS INTEGER))").bind(String(maxPid)),
+  ]);
+  return { profiles:(profiles||[]).length, pending:(pending||[]).length, history:(history||[]).length, settings:!!settings, migrated_at:now };
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
   const url = new URL(request.url);
@@ -302,28 +450,14 @@ export async function onRequest(context) {
         if (!await isAuthorized(request, env, 'admin')) {
           return new Response(JSON.stringify({ error: 'Unauthorized admin credentials.' }), { status: 401, headers: corsHeaders });
         }
-        let pending = await KV.get('pending') || '[]';
-        try {
-          JSON.parse(pending);
-        } catch (e) {
-          await KV.delete('pending');
-          pending = '[]';
-        }
-        return new Response(pending, { headers: corsHeaders });
+        return new Response(JSON.stringify(await readPending(env)), { headers: corsHeaders });
       }
 
       if (action === 'history' || action === 'get_history') {
         if (!await isAuthorized(request, env, 'family')) {
           return new Response(JSON.stringify({ error: 'Unauthorized history access.' }), { status: 401, headers: corsHeaders });
         }
-        let history = await KV.get('history') || '[]';
-        try {
-          JSON.parse(history);
-        } catch (e) {
-          await KV.delete('history');
-          history = '[]';
-        }
-        return new Response(history, { headers: corsHeaders });
+        return new Response(JSON.stringify(await readHistory(env)), { headers: corsHeaders });
       }
 
       if (action === 'get_settings' || action === 'settings') {
@@ -332,17 +466,8 @@ export async function onRequest(context) {
           return new Response(JSON.stringify({ error: 'Unauthorized settings access.' }), { status: 401, headers: corsHeaders });
         }
 
-        let settings = await KV.get('settings');
-        let parsedSettings = {};
-        if (settings) {
-          try {
-            parsedSettings = JSON.parse(settings);
-          } catch (e) {
-            await KV.delete('settings');
-            settings = null;
-          }
-        }
-        if (!settings) {
+        let parsedSettings = await readSettings(env);
+        if (!parsedSettings) {
           parsedSettings = {
             adminUploadService: 'cloudinary',
             userUploadService: 'cloudinary'
@@ -361,13 +486,7 @@ export async function onRequest(context) {
       const auth = await checkAuthorization(request, env, 'family');
 
       // Load settings to check lock requirements
-      let settingsStr = await KV.get('settings');
-      let settings = {};
-      if (settingsStr) {
-        try {
-          settings = JSON.parse(settingsStr);
-        } catch (e) {}
-      }
+      let settings = await readSettings(env) || {};
 
       const requireLock = settings.requireFamilyLockOnPhp === true || settings.requireFamilyLockOnPhp === 'true';
       const hasBranches = settings.familyBranches && Object.keys(settings.familyBranches).length > 0;
@@ -376,28 +495,15 @@ export async function onRequest(context) {
         return new Response(JSON.stringify({ error: 'Incorrect password' }), { status: 401, headers: corsHeaders });
       }
 
-      let profiles = await KV.get('profiles');
-      let parsedProfiles = [];
-      let isProfilesValidJson = false;
-      if (profiles) {
-        try {
-          parsedProfiles = JSON.parse(profiles);
-          isProfilesValidJson = true;
-        } catch (e) {
-          await KV.delete('profiles');
-          profiles = null;
-        }
-      }
-
-      if (!profiles || !isProfilesValidJson) {
+      let parsedProfiles = await readProfiles(env);
+      if (!parsedProfiles) {
         try {
           const fallbackRes = await fetch(`${url.origin}/data.json`);
           if (fallbackRes.ok) {
             const fetchedText = await fallbackRes.text();
             try {
               parsedProfiles = JSON.parse(fetchedText);
-              profiles = fetchedText;
-              await KV.put('profiles', profiles);
+              await KV.put('profiles', fetchedText);
             } catch (jsonErr) {
               parsedProfiles = [];
             }
@@ -458,6 +564,33 @@ export async function onRequest(context) {
           return new Response(JSON.stringify({ success: true, ping: true }), { headers: corsHeaders });
         }
 
+        // 0b. Stage 2: D1 status / migration / PID allocation (admin only)
+        if (reqAction === 'd1_status' || reqAction === 'migrate_kv_to_d1' || reqAction === 'allocate_pid') {
+          if (!await isAuthorized(request, env, 'admin')) {
+            return new Response(JSON.stringify({ error: 'Unauthorized.' }), { status: 401, headers: corsHeaders });
+          }
+          if (!env.VAMSHA_DB) {
+            return new Response(JSON.stringify({ error: 'D1 binding VAMSHA_DB is not bound to this project.' }), { status: 503, headers: corsHeaders });
+          }
+          if (reqAction === 'migrate_kv_to_d1') {
+            const result = await migrateKvToD1(env);
+            return new Response(JSON.stringify({ success: true, ...result }), { headers: corsHeaders });
+          }
+          if (reqAction === 'allocate_pid') {
+            const profiles = await readProfiles(env) || [];
+            const settings = await readSettings(env) || {};
+            const pid = await allocatePid(env, profiles, getPidPrefix(env, settings));
+            return new Response(JSON.stringify({ success: true, pid }), { headers: corsHeaders });
+          }
+          await ensureSchema(env);
+          const counts = {};
+          for (const t of ['profiles','pending','history']) {
+            const row = await env.VAMSHA_DB.prepare(`SELECT COUNT(*) AS c FROM ${t}`).first();
+            counts[t] = row ? row.c : 0;
+          }
+          return new Response(JSON.stringify({ success: true, migrated: await d1Migrated(env), counts }), { headers: corsHeaders });
+        }
+
         // 1. Download image and pipe to Cloudinary
         if (reqAction === 'download_photo') {
           if (!await isAuthorized(request, env, 'admin')) {
@@ -495,7 +628,7 @@ export async function onRequest(context) {
           // Clean up action parameter from payload if it was sent in body
           const settingsToSave = { ...body };
           delete settingsToSave.action;
-          await KV.put('settings', JSON.stringify(settingsToSave));
+          await writeSettings(env, settingsToSave);
           return new Response(JSON.stringify({ success: true }), { headers: corsHeaders });
         }
 
@@ -508,13 +641,8 @@ export async function onRequest(context) {
           if (!cloudName) {
             cloudName = env.CLOUDINARY_CLOUD_NAME;
             if (!cloudName) {
-              const settingsStr = await KV.get('settings');
-              if (settingsStr) {
-                try {
-                  const settings = JSON.parse(settingsStr);
-                  cloudName = settings.cloudinaryCloudName;
-                } catch (e) {}
-              }
+              const settings = await readSettings(env);
+              if (settings) cloudName = settings.cloudinaryCloudName;
             }
             if (!cloudName) {
               cloudName = 'klr3yhep';
@@ -542,13 +670,7 @@ export async function onRequest(context) {
           const urlMap = {};
           const dateMap = {};
 
-          let settings = {};
-          const settingsStr = await KV.get('settings');
-          if (settingsStr) {
-            try {
-              settings = JSON.parse(settingsStr);
-            } catch (e) {}
-          }
+          let settings = await readSettings(env) || {};
           const prefix = getPidPrefix(env, settings);
           const regex = new RegExp(`(${prefix}|PID)\\d+`, 'i');
 
@@ -573,16 +695,7 @@ export async function onRequest(context) {
           });
 
           // Fetch profiles
-          const profilesStr = await KV.get('profiles') || '[]';
-          let profiles;
-          try {
-            profiles = JSON.parse(profilesStr);
-          } catch (e) {
-            profiles = [];
-          }
-          if (!Array.isArray(profiles)) {
-            profiles = [];
-          }
+          let profiles = await readProfiles(env) || [];
           let updatedCount = 0;
           const updatedMappings = [];
 
@@ -604,7 +717,7 @@ export async function onRequest(context) {
           });
 
           if (updateDb !== false && updatedCount > 0) {
-            await KV.put('profiles', JSON.stringify(updatedProfiles));
+            await writeProfiles(env, updatedProfiles, profiles);
           }
 
           return new Response(JSON.stringify({
@@ -625,15 +738,16 @@ export async function onRequest(context) {
             return new Response(JSON.stringify({ error: 'Unauthorized admin credentials.' }), { status: 401, headers: corsHeaders });
           }
 
-          const existingProfilesStr = await KV.get('profiles') || '[]';
-          let oldProfiles;
-          try {
-            oldProfiles = JSON.parse(existingProfilesStr);
-          } catch (e) {
-            oldProfiles = [];
-          }
-          if (!Array.isArray(oldProfiles)) {
-            oldProfiles = [];
+          let oldProfiles = await readProfiles(env) || [];
+          // Server-side PID allocation for new profiles without a PID.
+          const allocatedPids = [];
+          const settingsForPid = await readSettings(env) || {};
+          const pidPrefix = getPidPrefix(env, settingsForPid);
+          for (const p of body) {
+            if (!p.pid || /^(NEW|TEMP|PENDING)/i.test(String(p.pid))) {
+              p.pid = await allocatePid(env, [...oldProfiles, ...body], pidPrefix);
+              allocatedPids.push(p.pid);
+            }
           }
           const newPids = new Set(body.map(p => p.pid));
           const deletedProfiles = oldProfiles.filter(p => !newPids.has(p.pid));
@@ -678,16 +792,9 @@ export async function onRequest(context) {
             }
           });
 
-          // Write history
-          if (historyEntries.length > 0) {
-            const existingHistoryStr = await KV.get('history') || '[]';
-            const existingHistory = JSON.parse(existingHistoryStr);
-            const mergedHistory = [...existingHistory, ...historyEntries];
-            await KV.put('history', JSON.stringify(mergedHistory));
-          }
-
-          await KV.put('profiles', JSON.stringify(body));
-          return new Response(JSON.stringify({ success: true, profiles_saved: body.length }), { headers: corsHeaders });
+          await appendHistory(env, historyEntries);
+          await writeProfiles(env, body, oldProfiles);
+          return new Response(JSON.stringify({ success: true, profiles_saved: body.length, allocatedPids }), { headers: corsHeaders });
         }
       }
 
@@ -742,10 +849,9 @@ export async function onRequest(context) {
             submittedAt: new Date().toISOString()
           };
 
-          const pendingStr = await KV.get('pending') || '[]';
-          const pending = JSON.parse(pendingStr);
+          const pending = await readPending(env);
           pending.push(newSubmission);
-          await KV.put('pending', JSON.stringify(pending));
+          await writePending(env, pending);
 
           return new Response(JSON.stringify({ success: true, pendingId }), { headers: corsHeaders });
         }
@@ -757,10 +863,9 @@ export async function onRequest(context) {
           }
 
           const pendingId = formData.get('pendingId') || '';
-          const pendingStr = await KV.get('pending') || '[]';
-          let pending = JSON.parse(pendingStr);
+          let pending = await readPending(env);
           pending = pending.filter(s => s.pendingId !== pendingId);
-          await KV.put('pending', JSON.stringify(pending));
+          await writePending(env, pending);
 
           return new Response(JSON.stringify({ success: true }), { headers: corsHeaders });
         }
