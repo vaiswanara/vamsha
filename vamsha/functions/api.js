@@ -410,6 +410,7 @@ async function writeProfiles(env,newProfiles,oldProfiles){
     for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
   }
   if(env.VAMSHA_KV) await env.VAMSHA_KV.put('profiles',JSON.stringify(newProfiles));
+  await setMeta(env,'last_mirror_at',now);
 }
 async function writeSettings(env,settings){
   if(env.VAMSHA_DB && await d1Migrated(env))
@@ -462,6 +463,79 @@ async function migrateKvToD1(env){
     env.VAMSHA_DB.prepare("INSERT INTO meta(key,value) VALUES('pid_counter',?) ON CONFLICT(key) DO UPDATE SET value=MAX(CAST(value AS INTEGER),CAST(excluded.value AS INTEGER))").bind(String(maxPid)),
   ]);
   return { profiles:(profiles||[]).length, pending:(pending||[]).length, history:(history||[]).length, settings:!!settings, migrated_at:now };
+}
+
+
+// --- Backup / Restore (admin only) ---
+const BACKUP_VERSION = 1;
+async function getMeta(env,key){
+  if(env.VAMSHA_DB){ try{ await ensureSchema(env); const r=await env.VAMSHA_DB.prepare("SELECT value FROM meta WHERE key=?").bind(key).first(); if(r) return r.value; }catch(e){} }
+  if(env.VAMSHA_KV){ try{ return await env.VAMSHA_KV.get('meta_'+key); }catch(e){} }
+  return null;
+}
+async function setMeta(env,key,value){
+  if(env.VAMSHA_DB){ try{ await ensureSchema(env); await env.VAMSHA_DB.prepare("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(key,String(value)).run(); }catch(e){} }
+  if(env.VAMSHA_KV){ try{ await env.VAMSHA_KV.put('meta_'+key,String(value)); }catch(e){} }
+}
+async function replaceHistory(env,history){
+  if(env.VAMSHA_DB && await d1Migrated(env)){
+    const stmts=[env.VAMSHA_DB.prepare("DELETE FROM history")];
+    for(const e of history) stmts.push(env.VAMSHA_DB.prepare("INSERT INTO history(pid,action,timestamp,data) VALUES(?,?,?,?)").bind(e.pid||'',e.action||'',e.timestamp||'',JSON.stringify(e)));
+    for(let i=0;i<stmts.length;i+=100) await env.VAMSHA_DB.batch(stmts.slice(i,i+100));
+  }
+  if(env.VAMSHA_KV) await env.VAMSHA_KV.put('history',JSON.stringify(history));
+}
+async function buildBackup(env){
+  const [profiles,settings,pending,history]=await Promise.all([
+    readProfiles(env).then(v=>Array.isArray(v)?v:[]),
+    readSettings(env).then(v=>v||{}),
+    readPending(env), readHistory(env)]);
+  return { app:'vamsha', backup_version:BACKUP_VERSION, exported_at:new Date().toISOString(),
+    source:(await d1Migrated(env))?'d1':'kv',
+    counts:{profiles:profiles.length,pending:pending.length,history:history.length,settings:Object.keys(settings||{}).length},
+    profiles, settings, pending, history };
+}
+function validateBackup(data){
+  const errors=[];
+  let b=data;
+  if(Array.isArray(data)) b={app:'vamsha',backup_version:0,profiles:data,settings:null,pending:[],history:[]}; // legacy data.json
+  if(!b||typeof b!=='object'||Array.isArray(b)) return {valid:false,errors:['Backup must be a JSON object.']};
+  if(b.app && b.app!=='vamsha') errors.push('This backup is not from Vamsha.');
+  if(b.backup_version!==undefined && (!Number.isInteger(b.backup_version)||b.backup_version<0||b.backup_version>BACKUP_VERSION))
+    errors.push('Unsupported backup version: '+b.backup_version);
+  if(!Array.isArray(b.profiles)) errors.push('profiles must be an array.');
+  else {
+    if(b.profiles.length===0) errors.push('Backup contains no profiles. Use Wipe instead if you really want to clear data.');
+    const seen=new Set();
+    b.profiles.forEach((pr,i)=>{
+      if(!pr||typeof pr!=='object') errors.push('Profile #'+(i+1)+' is not an object.');
+      else if(!pr.pid||typeof pr.pid!=='string') errors.push('Profile #'+(i+1)+' has no pid.');
+      else if(seen.has(pr.pid)) errors.push('Duplicate pid: '+pr.pid);
+      else seen.add(pr.pid);
+    });
+    if(hasMaskedValues(b.profiles)) errors.push('Backup contains masked public data; refusing to restore it.');
+  }
+  if(b.settings!==undefined && b.settings!==null && (typeof b.settings!=='object'||Array.isArray(b.settings))) errors.push('settings must be an object.');
+  for(const k of ['pending','history']) if(b[k]!==undefined && !Array.isArray(b[k])) errors.push(k+' must be an array.');
+  if(b.counts && Array.isArray(b.profiles) && b.counts.profiles!==undefined && b.counts.profiles!==b.profiles.length)
+    errors.push('Profile count does not match backup header.');
+  const counts={profiles:Array.isArray(b.profiles)?b.profiles.length:0,
+    pending:Array.isArray(b.pending)?b.pending.length:0,
+    history:Array.isArray(b.history)?b.history.length:0};
+  return {valid:errors.length===0,errors,counts,backup_version:b.backup_version??0,exported_at:b.exported_at||null,backup:b};
+}
+async function backupStatus(env){
+  const [profiles,pending,history]=await Promise.all([
+    readProfiles(env).then(v=>Array.isArray(v)?v.length:0),readPending(env).then(v=>v.length),readHistory(env).then(v=>v.length)]);
+  return { success:true, backup_version:BACKUP_VERSION,
+    last_backup_at:await getMeta(env,'last_backup_at'),
+    last_backup_version:await getMeta(env,'last_backup_version'),
+    last_restore_at:await getMeta(env,'last_restore_at'),
+    counts:{profiles,pending,history},
+    automatic_backup:{ enabled:!!(env.VAMSHA_DB&&env.VAMSHA_KV),
+      method:(env.VAMSHA_DB&&env.VAMSHA_KV)?'Every save is mirrored from D1 to KV automatically; a pre-restore snapshot is kept before any restore.':'Bind both D1 (VAMSHA_DB) and KV (VAMSHA_KV) for automatic mirroring.',
+      last_mirror_at:await getMeta(env,'last_mirror_at'),
+      pre_restore_snapshot_at:await getMeta(env,'pre_restore_snapshot_at') } };
 }
 
 export async function onRequest(context) {
@@ -631,6 +705,49 @@ export async function onRequest(context) {
             counts[t] = row ? row.c : 0;
           }
           return new Response(JSON.stringify({ success: true, migrated: await d1Migrated(env), counts }), { headers: corsHeaders });
+        }
+
+
+        // 0c. Backup / Restore (admin only)
+        if (['backup_status','download_backup','validate_backup','restore_backup'].includes(reqAction)) {
+          if (!await isAuthorized(request, env, 'admin')) {
+            return new Response(JSON.stringify({ error: 'Unauthorized.' }), { status: 401, headers: corsHeaders });
+          }
+          if (reqAction === 'backup_status') {
+            return new Response(JSON.stringify(await backupStatus(env)), { headers: corsHeaders });
+          }
+          if (reqAction === 'download_backup') {
+            const backup = await buildBackup(env);
+            await setMeta(env,'last_backup_at',backup.exported_at);
+            await setMeta(env,'last_backup_version',String(backup.backup_version));
+            return new Response(JSON.stringify({ success:true, backup }), { headers: corsHeaders });
+          }
+          if (reqAction === 'validate_backup') {
+            const v = validateBackup(body.backup);
+            return new Response(JSON.stringify({ success:true, valid:v.valid, errors:v.errors, counts:v.counts, backup_version:v.backup_version, exported_at:v.exported_at }), { headers: corsHeaders });
+          }
+          // restore_backup: explicit confirm required, validated, snapshot first
+          if (body.confirm !== true) {
+            return new Response(JSON.stringify({ error: 'Restore not confirmed.' }), { status: 400, headers: corsHeaders });
+          }
+          const v = validateBackup(body.backup);
+          if (!v.valid) {
+            return new Response(JSON.stringify({ error: 'Invalid backup: ' + v.errors.join(' '), errors:v.errors }), { status: 400, headers: corsHeaders });
+          }
+          const snapshot = await buildBackup(env);
+          if (env.VAMSHA_KV) await env.VAMSHA_KV.put('backup_pre_restore', JSON.stringify(snapshot));
+          await setMeta(env,'pre_restore_snapshot_at',snapshot.exported_at);
+          const b = v.backup;
+          const oldProfiles = await readProfiles(env) || [];
+          const profiles = b.profiles.map(pr=>{ const c={...pr}; delete c._masked; return c; });
+          await writeProfiles(env, profiles, oldProfiles);
+          if (b.settings) await writeSettings(env, b.settings);
+          if (Array.isArray(b.pending)) await writePending(env, b.pending);
+          if (Array.isArray(b.history)) await replaceHistory(env, b.history);
+          const restoredAt = new Date().toISOString();
+          await setMeta(env,'last_restore_at',restoredAt);
+          await appendHistory(env,[{pid:'',action:'restore_backup',timestamp:restoredAt,oldData:{profiles:oldProfiles.length}}]);
+          return new Response(JSON.stringify({ success:true, restored_at:restoredAt, counts:v.counts, pre_restore_snapshot_at:snapshot.exported_at }), { headers: corsHeaders });
         }
 
         // 1. Download image and pipe to Cloudinary

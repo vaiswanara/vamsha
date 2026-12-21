@@ -5,7 +5,7 @@ import {
   GitFork, Heart, FileText, ChevronDown, ChevronUp, Play, Pause, Trash2,
   X, Eye, EyeOff, Copy, Check, Lock
 } from 'lucide-react';
-import { saveProfiles, isStaticHosting, getApiUrl, getSettingsUrl, getSaveSettingsUrl, getHistoryUrl, getClearHistoryUrl, getBulkMapLocalUrl, getBulkMapCloudinaryUrl, fetchSettings , loginWithPassword, authHeaders } from '../lib/api';
+import { saveProfiles, isStaticHosting, getApiUrl, getSettingsUrl, getSaveSettingsUrl, getHistoryUrl, getClearHistoryUrl, getBulkMapLocalUrl, getBulkMapCloudinaryUrl, fetchSettings , loginWithPassword, authHeaders, fetchBackupStatus, downloadFullBackup, validateBackupFile, restoreFullBackup } from '../lib/api';
 import { encryptData } from '../lib/crypto';
 import { getAdminPassword } from './AdminGate';
 import SearchableSelect from './SearchableSelect';
@@ -66,6 +66,56 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
   const [savingSettings, setSavingSettings] = useState(false);
   const fileInputRef = useRef();
   const csvFileInputRef = useRef();
+  const fullBackupInputRef = useRef();
+  const [backupStatus, setBackupStatus] = useState(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+
+  const loadBackupStatus = async () => {
+    try { setBackupStatus(await fetchBackupStatus()); }
+    catch (err) { setBackupStatus({ error: err.message }); }
+  };
+  useEffect(() => { if (activeTab === 'backup') loadBackupStatus(); }, [activeTab]);
+
+  const handleDownloadFullBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const { backup } = await downloadFullBackup();
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `vamsha-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(link); link.click(); document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      setToast({ message: `Full backup downloaded (${backup.counts.profiles} profiles). Keep it safe — it contains private details.`, type: 'success' });
+      loadBackupStatus();
+    } catch (err) { setToast({ message: `Backup failed: ${err.message}`, type: 'error' }); }
+    finally { setBackupBusy(false); }
+  };
+
+  const handleRestoreFullBackupFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const backup = JSON.parse(event.target.result);
+        setBackupBusy(true);
+        const v = await validateBackupFile(backup);
+        if (!v.valid) throw new Error(v.errors.join(' '));
+        const ok = window.confirm(
+          `Restore this backup?\n\nProfiles: ${v.counts.profiles}\nPending: ${v.counts.pending}\nHistory: ${v.counts.history}\nBackup date: ${v.exported_at || 'old format'}\n\nCurrent data will be replaced. A safety snapshot is kept on the server first.`);
+        if (!ok) { setBackupBusy(false); return; }
+        const result = await restoreFullBackup(backup);
+        if (Array.isArray(backup.profiles)) setProfiles(backup.profiles);
+        setToast({ message: `Restore complete: ${result.counts.profiles} profiles. Please refresh the page.`, type: 'success' });
+        loadBackupStatus();
+      } catch (err) { setToast({ message: `Restore failed: ${err.message}`, type: 'error' }); }
+      finally { setBackupBusy(false); }
+    };
+    reader.readAsText(file);
+  };
 
   // Family Branches States
   const [familyBranches, setFamilyBranches] = useState({});
@@ -1544,6 +1594,34 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
             <p style={{ color: '#555', fontSize: '0.9rem', lineHeight: 1.5, marginBottom: '1rem' }}>
               Keep copies of the family tree records local. Download the raw database (`data.json`) file, download an editable CSV sheet to bulk edit, or upload/import changes.
             </p>
+
+            <div className="backup-card" style={{ marginBottom: '1rem', border: '1.5px solid var(--color-maroon, #63131D)' }}>
+              <h4 style={{ margin: '0.2rem 0', fontSize: '1rem' }}>Full Backup (profiles + settings + pending + history)</h4>
+              {backupStatus?.error ? (
+                <p style={{ fontSize: '0.8rem', color: '#C0392B' }}>Backup status unavailable: {backupStatus.error}</p>
+              ) : backupStatus ? (
+                <p style={{ fontSize: '0.8rem', color: '#555', lineHeight: 1.6, margin: '0.3rem 0' }}>
+                  Last backup: <strong>{backupStatus.last_backup_at ? new Date(backupStatus.last_backup_at).toLocaleString() : 'Never'}</strong>
+                  {backupStatus.last_backup_version ? ` (version ${backupStatus.last_backup_version})` : ''}<br />
+                  Current data: {backupStatus.counts.profiles} profiles, {backupStatus.counts.pending} pending, {backupStatus.counts.history} history entries<br />
+                  Automatic backup: <strong>{backupStatus.automatic_backup.enabled ? 'On' : 'Off'}</strong> — {backupStatus.automatic_backup.method}
+                  {backupStatus.automatic_backup.last_mirror_at ? <><br />Last automatic mirror: {new Date(backupStatus.automatic_backup.last_mirror_at).toLocaleString()}</> : null}
+                  {backupStatus.last_restore_at ? <><br />Last restore: {new Date(backupStatus.last_restore_at).toLocaleString()}</> : null}
+                </p>
+              ) : <p style={{ fontSize: '0.8rem', color: '#666' }}>Loading backup status…</p>}
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+                <button className="btn btn-primary btn-sm" disabled={backupBusy} onClick={handleDownloadFullBackup}>
+                  {backupBusy ? 'Please wait…' : 'Download Full Backup'}
+                </button>
+                <button className="btn btn-secondary btn-sm" disabled={backupBusy} onClick={() => fullBackupInputRef.current?.click()}>
+                  Restore Full Backup
+                </button>
+                <input type="file" ref={fullBackupInputRef} accept=".json" onChange={handleRestoreFullBackupFile} style={{ display: 'none' }} />
+              </div>
+              <p style={{ fontSize: '0.72rem', color: '#888', marginTop: '0.4rem' }}>
+                Backup file contains private family details. Keep it in a safe place, do not share it publicly.
+              </p>
+            </div>
 
             <div className="settings-grid">
               {/* Card 1: Export JSON */}

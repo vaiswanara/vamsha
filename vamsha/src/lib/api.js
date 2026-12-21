@@ -334,3 +334,19 @@ export function getPidPrefix() {
 }
 
 
+
+// ─── BACKUP / RESTORE (admin only) ───────────────────────────────────────────
+async function backupAction(action, extra = {}) {
+  const res = await fetch(getApiUrl(), {
+    method: 'POST',
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ action, ...extra }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Backup request failed: ${res.status}`);
+  return data;
+}
+export function fetchBackupStatus() { return backupAction('backup_status'); }
+export function downloadFullBackup() { return backupAction('download_backup'); }
+export function validateBackupFile(backup) { return backupAction('validate_backup', { backup }); }
+export function restoreFullBackup(backup) { return backupAction('restore_backup', { backup, confirm: true }); }
