@@ -5,7 +5,7 @@ import {
   GitFork, Heart, FileText, ChevronDown, ChevronUp, Play, Pause, Trash2,
   X, Eye, EyeOff, Copy, Check, Lock
 } from 'lucide-react';
-import { saveProfiles, isStaticHosting, getApiUrl, getSettingsUrl, getSaveSettingsUrl, getHistoryUrl, getClearHistoryUrl, getBulkMapLocalUrl, getBulkMapCloudinaryUrl, fetchSettings , loginWithPassword } from '../lib/api';
+import { saveProfiles, isStaticHosting, getApiUrl, getSettingsUrl, getSaveSettingsUrl, getHistoryUrl, getClearHistoryUrl, getBulkMapLocalUrl, getBulkMapCloudinaryUrl, fetchSettings , loginWithPassword, authHeaders } from '../lib/api';
 import { encryptData } from '../lib/crypto';
 import { getAdminPassword } from './AdminGate';
 import SearchableSelect from './SearchableSelect';
@@ -151,7 +151,7 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
     setLoadingLogs(true);
     try {
       const historyUrl = getHistoryUrl();
-      const res = await fetch(historyUrl + (historyUrl.includes('?') ? '&' : '?') + 't=' + Date.now());
+      const res = await fetch(historyUrl + (historyUrl.includes('?') ? '&' : '?') + 't=' + Date.now(), { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
         setLogs(Array.isArray(data) ? [...data].reverse() : []);

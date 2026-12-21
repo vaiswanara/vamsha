@@ -13,7 +13,7 @@ const Home = ({ profiles, deferredPrompt, setDeferredPrompt, activeBranchId, onL
   const primarySurname = homePerson ? (homePerson.surName || '').trim() : '';
 
   const handleExploreClick = () => {
-    navigate('/menu');
+    navigate(homePid ? `/tree?pid=${encodeURIComponent(homePid)}` : '/tree');
   };
 
   const handleInstallClick = () => {

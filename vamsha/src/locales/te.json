@@ -216,7 +216,9 @@
     "btn_delete": "తొలగించు",
     "toast_edit_success": "విజయం! జ్ఞాపకం సవరించబడింది.",
     "toast_delete_success": "విజయం! జ్ఞాపకం తొలగించబడింది.",
-    "form_passcode_delete": "తొలగించడానికి పాస్‌కోడ్ నమోదు చేయండి"
+    "form_passcode_delete": "తొలగించడానికి పాస్‌కోడ్ నమోదు చేయండి",
+    "view_list": "అన్ని జ్ఞాపకాలు",
+    "view_gallery": "ఫోటో గ్యాలరీ"
   },
   "timeline": {
     "title": "వంశ చరిత్ర & కాలక్రమం",

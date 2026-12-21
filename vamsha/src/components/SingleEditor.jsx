@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Edit2, Plus, Trash2, X } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
-import { deletePendingSubmission, getHistoryUrl, getDownloadPhotoUrl, getSettingsUrl, getUploadUrl, fetchSettings, getPidPrefix } from '../lib/api';
+import { deletePendingSubmission, getHistoryUrl, getDownloadPhotoUrl, getSettingsUrl, getUploadUrl, fetchSettings, getPidPrefix, authHeaders } from '../lib/api';
 import { getAdminPassword } from './AdminGate';
 const COMMON_GOTRAMS = [
   'Kashyapa', 'Bharadwaja', 'Haritasa', 'Koundinya', 'Srivatsa', 'Vadhula', 
@@ -72,7 +72,7 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
   const fetchHistory = async () => {
     try {
       const historyUrl = getHistoryUrl();
-      const res = await fetch(historyUrl + (historyUrl.includes('?') ? '&' : '?') + 't=' + Date.now());
+      const res = await fetch(historyUrl + (historyUrl.includes('?') ? '&' : '?') + 't=' + Date.now(), { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
         setAllHistory(data || []);

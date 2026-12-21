@@ -216,7 +216,9 @@
     "btn_delete": "Delete",
     "toast_edit_success": "Success! Memory updated successfully.",
     "toast_delete_success": "Success! Memory deleted successfully.",
-    "form_passcode_delete": "Enter Passcode to Delete"
+    "form_passcode_delete": "Enter Passcode to Delete",
+    "view_list": "All Memories",
+    "view_gallery": "Photo Gallery"
   },
   "timeline": {
     "title": "Family Timeline & History",
