@@ -13,7 +13,6 @@ import MenuPage from './pages/MenuPage';
 import Dashboard from './pages/Dashboard';
 import AdminGate from './components/AdminGate';
 import { fetchProfiles, isAdminSession, clearSession } from './lib/api';
-import initialData from './data.json';
 import { Home as HomeIcon, Settings, GitBranch, Cake, User, RefreshCw, BarChart2, BookOpen, Calendar, Menu as MenuIcon } from 'lucide-react';
 import { useLanguage } from './context/LanguageContext';
 import DecryptionGate from './components/DecryptionGate';
@@ -320,7 +319,7 @@ function App() {
   const [activeBranchRootPid, setActiveBranchRootPid] = useState(() => {
     return localStorage.getItem('vamsha_active_branch_root_pid') || null;
   });
-  const [rawResponse, setRawResponse] = useState(initialData);
+  const [rawResponse, setRawResponse] = useState(null);
   const [isAdmin, setIsAdmin] = useState(() => isAdminSession());
 
   const [profiles, setProfiles] = useState([]);
@@ -432,14 +431,7 @@ function App() {
     return () => clearTimeout(timer);
   }, []);
 
-  const [focusedPid, setFocusedPid] = useState(() => {
-    const savedHomePid = localStorage.getItem('vamsha_home_pid');
-    const isArray = Array.isArray(initialData);
-    if (isArray && savedHomePid && initialData.some(p => p.pid === savedHomePid)) {
-      return savedHomePid;
-    }
-    return getFirstValidPid(initialData);
-  });
+  const [focusedPid, setFocusedPid] = useState(() => localStorage.getItem('vamsha_home_pid') || null);
   const [sidebarPerson, setSidebarPerson] = useState(null);
 
   // Set tab/document title dynamically
@@ -447,10 +439,12 @@ function App() {
     document.title = `${import.meta.env.VITE_APP_TITLE || 'Vamsha'} - Family Tree`;
   }, []);
 
-  // Load profiles from server (or fall back to local storage / bundled data)
-  // Load raw profiles from server (or fall back to bundled data.json)
-  useEffect(() => {
-    fetchProfiles()
+  // Load profiles from server only. Never fall back to bundled/sample
+  // data: on failure show a clear error with retry instead of any
+  // other family's tree.
+  const loadProfiles = useCallback(() => {
+    setLoading(true);
+    return fetchProfiles()
       .then((data) => {
         if (data.activeBranchId) {
           setActiveBranchId(data.activeBranchId);
@@ -464,14 +458,18 @@ function App() {
         setLoadError(null);
       })
       .catch((err) => {
-        console.warn('Could not fetch remote profiles, using bundled data:', err.message);
-        setRawResponse(initialData);
-        setLoadError(err.message);
+        console.warn('Could not fetch remote profiles:', err.message);
+        setRawResponse(null);
+        setProfiles([]);
+        setLoadError(err.message || 'Failed to load family data.');
       })
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => { loadProfiles(); }, [loadProfiles]);
+
   const handleDecryptedData = useCallback((decryptedData, branchId, rootPid) => {
+    if (!decryptedData) return;
     if (branchId) {
       setActiveBranchId(branchId);
       setActiveBranchRootPid(rootPid);
@@ -594,6 +592,22 @@ function App() {
     return <SplashScreen />;
   }
 
+  if (loadError && !rawResponse) {
+    return (
+      <div style={{ minHeight: '80vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2rem', textAlign: 'center' }}>
+        <div style={{ background: 'white', borderRadius: '16px', padding: '2.5rem', maxWidth: '420px', boxShadow: '0 20px 60px rgba(99,19,29,0.12)' }}>
+          <h2 style={{ color: 'var(--color-maroon, #63131D)', marginBottom: '0.75rem' }}>Could not load family data</h2>
+          <p style={{ color: '#666', lineHeight: 1.5, marginBottom: '1.5rem' }}>
+            The server could not be reached, so no family tree is shown. Please check your connection and try again.
+          </p>
+          <button onClick={loadProfiles} className="btn btn-primary" style={{ padding: '0.7rem 1.6rem' }}>
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <DecryptionGate rawData={rawResponse} loadError={loadError} onDecrypt={handleDecryptedData}>
       <Router basename={import.meta.env.BASE_URL}>
@@ -710,7 +724,7 @@ function App() {
           padding: '0.5rem 1.5rem', fontSize: '0.85rem',
           textAlign: 'center', borderBottom: '1px solid #ffc107'
         }}>
-          ⚠️ Could not load latest data from server — showing cached version.
+          ⚠️ Could not load latest data from server. <button onClick={loadProfiles} style={{ marginLeft: '0.5rem', fontWeight: 700, cursor: 'pointer' }}>Retry</button>
         </div>
       )}
       <main className="container">
