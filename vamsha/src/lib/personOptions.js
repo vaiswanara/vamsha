@@ -70,22 +70,25 @@ export function buildPersonDetails(profiles) {
     }
     const parts = [];
     let relationName = '';
+    let relationText = '';
     if (fatherName) {
       const label = p.gender === 'Female' ? 'D/o' : 'S/o';
-      parts.push(`${label} ${fatherName}`);
+      relationText = `${label} ${fatherName}`;
+      parts.push(relationText);
       relationName = fatherName;
     } else if (Array.isArray(p.spouseIds) && p.spouseIds.length) {
       const spouse = p.spouseIds.map(id => byPid.get(id)).find(Boolean);
       const spouseName = spouse ? personFullName(spouse) : '';
       if (spouseName) {
         const label = p.gender === 'Female' ? 'W/o' : 'H/o';
-        parts.push(`${label} ${spouseName}`);
+        relationText = `${label} ${spouseName}`;
+        parts.push(relationText);
         relationName = spouseName;
       }
     }
     if (gotram) parts.push(gotram);
     if (p.pid) parts.push(p.pid);
-    details.set(p.pid, { fatherName, relationName, gotram, sublabel: parts.join(' · ') });
+    details.set(p.pid, { fatherName, relationName, relationText, gotram, sublabel: parts.join(' · ') });
   }
   return details;
 }
@@ -104,6 +107,8 @@ export function buildPersonOptions(profiles, subset) {
       value: p.pid,
       label: `${name} (${p.pid})`,
       sublabel: detail.sublabel,
+      relationText: detail.relationText || '',
+      gotram: detail.gotram || '',
       searchText: `${name} ${detail.fatherName} ${detail.relationName || ''} ${detail.gotram} ${p.pid || ''}`,
     };
   });
