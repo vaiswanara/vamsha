@@ -655,8 +655,8 @@ const CloudinaryUpload = ({ profiles = [], setProfiles }) => {
     const formData = new FormData();
 
     if (uploadService === 'local') {
-      const adminPassword = sessionStorage.getItem('vamsha_admin_pwd') || '';
-      xhr.setRequestHeader('X-Admin-Password', adminPassword);
+      const sessionToken = sessionStorage.getItem('vamsha_session_token') || '';
+      if (sessionToken) xhr.setRequestHeader('Authorization', `Bearer ${sessionToken}`);
 
       formData.append('purpose', uploadType);
       if (uploadType === 'profile') {

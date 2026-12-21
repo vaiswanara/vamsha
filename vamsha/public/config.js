@@ -12,14 +12,9 @@ window.VAMSHA_CONFIG = {
   adminContactEmail: "vaiswanara@gmail.com", // Add admin email here (e.g. "example@mail.com")
   adminContactPhone: "+91 9482094290", // Add admin phone here (e.g. "+91 98765 43210")
 
-  // For Static Hosting (e.g. GitHub Pages): You can set/change the admin password hash here
-  // so you don't need to rebuild the project when changing passwords.
-  // Leave empty to use the default hash from build-time (.env) configuration.
-  adminPasswordHash: "b00bf843729cf97e8025fdcecf3aa62a50b21969d35d18b4ed5952c171f85016",
-
-  // For Static Hosting (e.g. GitHub Pages): You can set/change the family password hash here
-  // to protect the tree. Leave empty to use default/unlocked mode if database is unencrypted.
-  familyPasswordHash: "",
+  // Passwords are NEVER stored here. They are verified only on the server
+  // using Cloudflare secrets (ADMIN_PASSWORD / FAMILY_PASSWORD).
+  // Static hosting without a server cannot verify passwords.
 
   // Set to true if you want to require the family password on PHP server deployment too.
   requireFamilyLockOnPhp: false,

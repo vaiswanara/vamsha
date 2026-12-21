@@ -12,7 +12,7 @@ import Timeline from './pages/Timeline';
 import MenuPage from './pages/MenuPage';
 import Dashboard from './pages/Dashboard';
 import AdminGate from './components/AdminGate';
-import { fetchProfiles } from './lib/api';
+import { fetchProfiles, isAdminSession, clearSession } from './lib/api';
 import initialData from './data.json';
 import { Home as HomeIcon, Settings, GitBranch, Cake, User, RefreshCw, BarChart2, BookOpen, Calendar, Menu as MenuIcon } from 'lucide-react';
 import { useLanguage } from './context/LanguageContext';
@@ -321,7 +321,7 @@ function App() {
     return localStorage.getItem('vamsha_active_branch_root_pid') || null;
   });
   const [rawResponse, setRawResponse] = useState(initialData);
-  const [isAdmin, setIsAdmin] = useState(() => !!sessionStorage.getItem('vamsha_admin_pwd'));
+  const [isAdmin, setIsAdmin] = useState(() => isAdminSession());
 
   const [profiles, setProfiles] = useState([]);
   const [savedProfilesBaseline, setSavedProfilesBaseline] = useState(null);
@@ -347,17 +347,11 @@ function App() {
   // Check if remote data has updated and sync silently if there are no local drafts
   const checkForUpdates = useCallback(async () => {
     try {
-      const savedPwd = sessionStorage.getItem('vamsha_admin_pwd') || localStorage.getItem('vamsha_decrypt_pwd') || '';
-      let latestData = await fetchProfiles(savedPwd);
+      let latestData = await fetchProfiles();
       if (latestData && latestData.encrypted === true) {
-        if (savedPwd) {
-          try {
-            const decryptedText = await decryptData(latestData.data, savedPwd);
-            latestData = JSON.parse(decryptedText);
-          } catch (decErr) {
-            console.warn('Failed to decrypt remote updates check data:', decErr);
-          }
-        }
+        // Password is never stored, so background sync cannot decrypt.
+        // The lock screen handles decryption with the entered password.
+        return;
       }
       // Compare with the original server data baseline to ignore local drafts
       const compareBaseline = savedProfilesBaseline || profiles;
@@ -401,19 +395,9 @@ function App() {
   const handleSync = async () => {
     setSyncing(true);
     try {
-      const savedPwd = sessionStorage.getItem('vamsha_admin_pwd') || localStorage.getItem('vamsha_decrypt_pwd') || '';
-      let data = await fetchProfiles(savedPwd);
+      let data = await fetchProfiles();
       if (data && data.encrypted === true) {
-        if (savedPwd) {
-          try {
-            const decryptedText = await decryptData(data.data, savedPwd);
-            data = JSON.parse(decryptedText);
-          } catch (decErr) {
-            throw new Error('Failed to decrypt synchronized profiles. Incorrect password stored.');
-          }
-        } else {
-          throw new Error('Database is encrypted but no decryption password is saved.');
-        }
+        throw new Error('Database is encrypted. Please unlock again to decrypt.');
       }
       setProfiles(data);
       setSavedProfilesBaseline(data);
@@ -466,8 +450,7 @@ function App() {
   // Load profiles from server (or fall back to local storage / bundled data)
   // Load raw profiles from server (or fall back to bundled data.json)
   useEffect(() => {
-    const savedPwd = sessionStorage.getItem('vamsha_admin_pwd') || localStorage.getItem('vamsha_decrypt_pwd') || '';
-    fetchProfiles(savedPwd)
+    fetchProfiles()
       .then((data) => {
         if (data.activeBranchId) {
           setActiveBranchId(data.activeBranchId);
@@ -496,7 +479,7 @@ function App() {
       setActiveBranchId(null);
       setActiveBranchRootPid(null);
     }
-    setIsAdmin(!!sessionStorage.getItem('vamsha_admin_pwd'));
+    setIsAdmin(isAdminSession());
 
     // Check if we have local draft in localStorage
     const localDraftStr = localStorage.getItem('vamsha_local_profiles');
@@ -526,10 +509,9 @@ function App() {
   }, []);
 
   const handleLogoutBranch = useCallback(() => {
-    localStorage.removeItem('vamsha_decrypt_pwd');
     localStorage.removeItem('vamsha_active_branch_id');
     localStorage.removeItem('vamsha_active_branch_root_pid');
-    sessionStorage.removeItem('vamsha_admin_pwd');
+    clearSession();
     setIsAdmin(false);
     window.location.reload();
   }, []);

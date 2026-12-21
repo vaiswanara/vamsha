@@ -20,7 +20,7 @@ With support for multiple regional languages (English, Telugu, and Kannada), ast
   - Automatic relationship path solver (explains exactly how any two members are related, in the selected language!).
 - **📅 Upcoming Birthday Tracker:** Countdown list of birthdays with one-click wishing via WhatsApp/Email.
 - **📱 PWA Enabled:** Install the app directly onto iOS, Android, or desktop devices. Once loaded, the app works fully offline using local storage caching.
-- **⚙️ Zero-Compiler Runtime Configs:** Notepad-editable `config.js` allows configuring URLs, administrator contacts, and passwords on production bundles without rebuilding from source.
+- **⚙️ Zero-Compiler Runtime Configs:** Notepad-editable `config.js` allows configuring URLs and administrator contacts. Passwords are never stored in `config.js` or code.
 
 ---
 
@@ -63,6 +63,37 @@ Vamsha supports multiple deployment strategies designed to make sharing and host
 2. **GitHub Pages (Statically Encrypted):** Host for free on GitHub Pages. Encrypt your database with the built-in AES-GCM encryption system to protect personal data.
 
 For step-by-step setup guides, environment variables, security configurations, and troubleshooting, please read our detailed **[Deployment & Operation Manual (USER_MANUAL.md)](file:///d:/CODE/Vamsha/vamsha_updated/USER_MANUAL.md)**.
+
+---
+
+## 🔐 Cloudflare Secrets (Required)
+
+Passwords are verified only on the server. There are **no fallback
+passwords or hashes in code**. Before deploying this version, set these
+secrets in Cloudflare Pages → your project → Settings →
+Variables and Secrets (Production, and Preview if used), then redeploy:
+
+| Secret | Required | Value |
+|---|---|---|
+| `ADMIN_PASSWORD` | Yes | New admin password (or its SHA-256 hex hash) |
+| `FAMILY_PASSWORD` | Yes | New family password (or its SHA-256 hex hash) |
+| `SESSION_SECRET` | Recommended | Long random string used to sign session tokens |
+| `VAMSHA_KV` | Yes | KV namespace binding (existing) |
+
+Notes:
+
+- **Change both passwords.** Older hashes were present in earlier code/config
+  and remain in Git history, so the old passwords must be treated as exposed.
+- Do not use `VITE_*` variables for passwords: Vite embeds them in the
+  browser bundle. Remove any `VITE_ADMIN_PASSWORD_HASH` /
+  `VITE_FAMILY_PASSWORD_HASH` values from Cloudflare and local `.env` files.
+- Login exchanges the password once (POST body) for a signed session token
+  valid for 12 hours. The browser stores only that token in
+  `sessionStorage`, never the plaintext password.
+- Passwords in URL query parameters are no longer accepted.
+- Static hosting without the server API cannot verify passwords; only
+  AES-encrypted data can be unlocked there, in memory.
+
 
 ---
 
