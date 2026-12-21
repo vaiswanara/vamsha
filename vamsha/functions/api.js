@@ -31,68 +31,129 @@ function getPidPrefix(env, settings) {
   return settings?.pidPrefix || env?.PID_PREFIX || env?.VITE_PID_PREFIX || 'PID';
 }
 
-// Check authorization headers or query parameters and return active branch/role metadata
-async function checkAuthorization(request, env, role = 'family') {
-  const adminPasswordHash = env.ADMIN_PASSWORD || env.VITE_ADMIN_PASSWORD_HASH || 'b00bf843729cf97e8025fdcecf3aa62a50b21969d35d18b4ed5952c171f85016';
-  const familyPasswordHash = env.FAMILY_PASSWORD || env.VITE_FAMILY_PASSWORD_HASH || 'cba7360712e9a3683709717fc6b5d5c84369cc515da04167f9acaec54478c8a7';
+// --- Authentication (Stage 1 security) ---
+// Passwords come ONLY from Cloudflare secrets: ADMIN_PASSWORD / FAMILY_PASSWORD.
+// Each secret may be the plaintext password or its SHA-256 hex hash.
+// Optional SESSION_SECRET signs session tokens; if unset, a server-side
+// secret above is used as the signing key (never sent to the browser).
+// There are intentionally NO fallback passwords/hashes in code.
 
-  const authHeaderAdmin = request.headers.get('X-Admin-Password') || '';
-  const authHeaderFamily = request.headers.get('X-Family-Password') || '';
+function timingSafeEqual(a, b) {
+  const aa = new TextEncoder().encode(String(a));
+  const bb = new TextEncoder().encode(String(b));
+  let diff = aa.length ^ bb.length;
+  const len = Math.max(aa.length, bb.length);
+  for (let i = 0; i < len; i++) diff |= (aa[i % aa.length] || 0) ^ (bb[i % bb.length] || 0);
+  return diff === 0;
+}
 
-  const url = new URL(request.url);
-  const queryAdmin = url.searchParams.get('adminPassword') || '';
-  const queryFamily = url.searchParams.get('familyPassword') || '';
-
-  const inputAdmin = authHeaderAdmin || queryAdmin;
-  const inputFamily = authHeaderFamily || queryFamily;
-
-  if (inputAdmin) {
-    const hashed = await sha256(inputAdmin);
-    const isHash = /^[a-fA-F0-9]{64}$/.test(adminPasswordHash);
-    const isMatched = isHash ? (hashed === adminPasswordHash) : (inputAdmin === adminPasswordHash);
-    if (isMatched) {
-      return { authorized: true, role: 'admin' };
-    }
+async function passwordMatches(input, secret) {
+  if (!input || !secret) return false;
+  if (/^[a-fA-F0-9]{64}$/.test(secret)) {
+    return timingSafeEqual(await sha256(input), secret.toLowerCase());
   }
+  return timingSafeEqual(input, secret);
+}
 
-  if (inputFamily) {
-    const hashed = await sha256(inputFamily);
+function sessionSigningKey(env) {
+  return env.SESSION_SECRET || env.ADMIN_PASSWORD || env.FAMILY_PASSWORD || '';
+}
 
-    // Check admin credentials
-    const isAdminHash = /^[a-fA-F0-9]{64}$/.test(adminPasswordHash);
-    const isAdminMatched = isAdminHash ? (hashed === adminPasswordHash) : (inputFamily === adminPasswordHash);
-    if (isAdminMatched) {
-      return { authorized: true, role: 'admin' };
-    }
+function b64urlEncode(bytes) {
+  let bin = '';
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function b64urlDecode(str) {
+  const pad = str.length % 4 ? '='.repeat(4 - (str.length % 4)) : '';
+  const bin = atob(str.replace(/-/g, '+').replace(/_/g, '/') + pad);
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
 
-    // Check global family password
-    const isFamilyHash = /^[a-fA-F0-9]{64}$/.test(familyPasswordHash);
-    const isFamilyMatched = isFamilyHash ? (hashed === familyPasswordHash) : (inputFamily === familyPasswordHash);
-    if (isFamilyMatched) {
-      return { authorized: true, role: 'family' };
-    }
+async function hmacSign(env, payloadB64) {
+  const key = await crypto.subtle.importKey(
+    'raw', new TextEncoder().encode(sessionSigningKey(env)),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payloadB64));
+  return b64urlEncode(new Uint8Array(sig));
+}
 
-    // Check individual branches
-    if (role === 'family') {
-      const KV = env.VAMSHA_KV;
-      if (KV) {
-        const settingsStr = await KV.get('settings');
-        if (settingsStr) {
-          try {
-            const settings = JSON.parse(settingsStr);
-            if (settings.familyBranches) {
-              for (const [branchId, branchConfig] of Object.entries(settings.familyBranches)) {
-                if (branchConfig.passwordHash && hashed === branchConfig.passwordHash) {
-                  return { authorized: true, role: 'branch', branchId, rootPid: branchConfig.rootPid };
-                }
-              }
+async function createSessionToken(env, auth) {
+  if (!sessionSigningKey(env)) return null;
+  const payload = {
+    role: auth.role,
+    branchId: auth.branchId || null,
+    rootPid: auth.rootPid || null,
+    exp: Math.floor(Date.now() / 1000) + 12 * 60 * 60, // 12 hours
+  };
+  const payloadB64 = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)));
+  return `${payloadB64}.${await hmacSign(env, payloadB64)}`;
+}
+
+async function verifySessionToken(env, token) {
+  if (!token || !sessionSigningKey(env)) return null;
+  const parts = String(token).split('.');
+  if (parts.length !== 2) return null;
+  const expected = await hmacSign(env, parts[0]);
+  if (!timingSafeEqual(expected, parts[1])) return null;
+  try {
+    const payload = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
+    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) return null;
+    if (!['admin', 'family', 'branch'].includes(payload.role)) return null;
+    return { authorized: true, role: payload.role, branchId: payload.branchId || undefined, rootPid: payload.rootPid || undefined };
+  } catch (e) { return null; }
+}
+
+// Verify a plaintext password (login only). Returns auth metadata or null.
+async function verifyPassword(env, input) {
+  if (!input) return null;
+  if (await passwordMatches(input, env.ADMIN_PASSWORD)) return { authorized: true, role: 'admin' };
+  if (await passwordMatches(input, env.FAMILY_PASSWORD)) return { authorized: true, role: 'family' };
+  const KV = env.VAMSHA_KV;
+  if (KV) {
+    try {
+      const settingsStr = await KV.get('settings');
+      if (settingsStr) {
+        const settings = JSON.parse(settingsStr);
+        if (settings.familyBranches) {
+          const hashed = await sha256(input);
+          for (const [branchId, branchConfig] of Object.entries(settings.familyBranches)) {
+            if (branchConfig.passwordHash && timingSafeEqual(hashed, String(branchConfig.passwordHash).toLowerCase())) {
+              return { authorized: true, role: 'branch', branchId, rootPid: branchConfig.rootPid };
             }
-          } catch (e) {}
+          }
         }
       }
-    }
+    } catch (e) {}
   }
+  return null;
+}
 
+function roleSatisfies(auth, role) {
+  if (!auth || !auth.authorized) return false;
+  if (role === 'admin') return auth.role === 'admin';
+  return true; // family-level: admin, family and branch all qualify
+}
+
+// Check authorization. Preferred: Authorization: Bearer <session token>.
+// Legacy X-Admin-Password / X-Family-Password headers are still accepted
+// (value may be a session token or, during transition, the password),
+// but passwords in URL query parameters are NOT accepted.
+async function checkAuthorization(request, env, role = 'family') {
+  const authHeader = request.headers.get('Authorization') || '';
+  if (authHeader.startsWith('Bearer ')) {
+    const auth = await verifySessionToken(env, authHeader.slice(7).trim());
+    if (auth) return roleSatisfies(auth, role) ? auth : { authorized: false };
+  }
+  for (const header of ['X-Admin-Password', 'X-Family-Password']) {
+    const value = request.headers.get(header) || '';
+    if (!value) continue;
+    const tokenAuth = await verifySessionToken(env, value);
+    if (tokenAuth) return roleSatisfies(tokenAuth, role) ? tokenAuth : { authorized: false };
+    const pwdAuth = await verifyPassword(env, value);
+    if (pwdAuth) return roleSatisfies(pwdAuth, role) ? pwdAuth : { authorized: false };
+  }
   return { authorized: false };
 }
 
@@ -252,6 +313,9 @@ export async function onRequest(context) {
       }
 
       if (action === 'history' || action === 'get_history') {
+        if (!await isAuthorized(request, env, 'family')) {
+          return new Response(JSON.stringify({ error: 'Unauthorized history access.' }), { status: 401, headers: corsHeaders });
+        }
         let history = await KV.get('history') || '[]';
         try {
           JSON.parse(history);
@@ -365,6 +429,26 @@ export async function onRequest(context) {
       if (contentType.includes('application/json')) {
         const body = await request.json();
         const reqAction = body.action || action;
+
+        // 0a. Login: exchange password (JSON body) for a signed session token.
+        // The browser stores only the token, never the plaintext password.
+        if (reqAction === 'login') {
+          if (!env.ADMIN_PASSWORD && !env.FAMILY_PASSWORD) {
+            return new Response(JSON.stringify({ error: 'Server authentication is not configured. Set ADMIN_PASSWORD and FAMILY_PASSWORD secrets in Cloudflare.' }), { status: 503, headers: corsHeaders });
+          }
+          const auth = await verifyPassword(env, body.password || '');
+          if (!auth || (body.role === 'admin' && auth.role !== 'admin')) {
+            return new Response(JSON.stringify({ error: 'Incorrect password' }), { status: 401, headers: corsHeaders });
+          }
+          const token = await createSessionToken(env, auth);
+          if (!token) {
+            return new Response(JSON.stringify({ error: 'Server session signing is not configured.' }), { status: 503, headers: corsHeaders });
+          }
+          return new Response(JSON.stringify({
+            success: true, token, role: auth.role,
+            branchId: auth.branchId || null, rootPid: auth.rootPid || null,
+          }), { headers: corsHeaders });
+        }
 
         // 0. Handle AdminGate password verification ping
         if (body && body.__ping) {
@@ -614,7 +698,6 @@ export async function onRequest(context) {
 
         // 1. Submit pending profile
         if (action === 'submit_pending') {
-          const familyPassword = formData.get('familyPassword') || '';
           if (!await isAuthorized(request, env, 'family')) {
             return new Response(JSON.stringify({ error: 'Invalid family passcode.' }), { status: 401, headers: corsHeaders });
           }

@@ -53,6 +53,61 @@ export function isStaticHosting() {
   return url.endsWith('.json') || url.includes('data.json');
 }
 
+// ─── SESSION (Stage 1 security) ─────────────────────────────────────────────
+// The browser stores only a signed session token (sessionStorage),
+// never the plaintext family/admin password.
+const SESSION_TOKEN_KEY = 'vamsha_session_token';
+const SESSION_ROLE_KEY = 'vamsha_session_role';
+const LEGACY_PASSWORD_KEYS = ['vamsha_admin_pwd', 'vamsha_family_pwd'];
+
+export function clearLegacyPasswords() {
+  try {
+    LEGACY_PASSWORD_KEYS.forEach(k => sessionStorage.removeItem(k));
+    localStorage.removeItem('vamsha_decrypt_pwd');
+  } catch (e) {}
+}
+
+export function getSessionToken() {
+  try { return sessionStorage.getItem(SESSION_TOKEN_KEY) || ''; } catch (e) { return ''; }
+}
+export function getSessionRole() {
+  try { return sessionStorage.getItem(SESSION_ROLE_KEY) || ''; } catch (e) { return ''; }
+}
+export function isAdminSession() {
+  return !!getSessionToken() && getSessionRole() === 'admin';
+}
+export function clearSession() {
+  try {
+    sessionStorage.removeItem(SESSION_TOKEN_KEY);
+    sessionStorage.removeItem(SESSION_ROLE_KEY);
+  } catch (e) {}
+  clearLegacyPasswords();
+}
+export function authHeaders(extra = {}) {
+  const token = getSessionToken();
+  return token ? { ...extra, Authorization: `Bearer ${token}` } : { ...extra };
+}
+
+// Exchange a password for a session token. Password is sent once in the
+// POST body over HTTPS and is not stored anywhere in the browser.
+export async function loginWithPassword(password, role) {
+  clearLegacyPasswords();
+  const api = getApiUrl();
+  const url = api.includes('?') ? `${api}&action=login` : `${api}?action=login`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password, role }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    throw new Error(data.error || 'Incorrect password. Please try again.');
+  }
+  sessionStorage.setItem(SESSION_TOKEN_KEY, data.token);
+  sessionStorage.setItem(SESSION_ROLE_KEY, data.role || '');
+  return data;
+}
+
 export function getSettingsUrl() {
   if (IS_DEV) return '/vamsha_db/settings.json';
   const api = getApiUrl();
@@ -131,15 +186,12 @@ export async function fetchProfiles(password) {
     ? '/vamsha_db/data.json'
     : getApiUrl();
 
-  const headers = {};
-  if (password) {
-    headers['X-Family-Password'] = password;
-    headers['X-Admin-Password'] = password;
+  if (password && !getSessionToken() && !isStaticHosting()) {
+    await loginWithPassword(password);
   }
-
   const res = await fetch(url, {
     cache: 'no-cache',    // always get latest data
-    headers
+    headers: authHeaders()
   });
 
   if (!res.ok) {
@@ -169,10 +221,7 @@ export async function saveProfiles(profiles, password) {
 
   const res = await fetch(url, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Admin-Password': password,      // sent as header, not exposed in URL
-    },
+    headers: authHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(profiles),
   });
 
@@ -192,11 +241,9 @@ export async function saveProfiles(profiles, password) {
  * @returns {Promise<Array>}
  */
 export async function getPendingSubmissions(password) {
-  const url = IS_DEV ? '/api/pending?action=get_pending' : `${getApiUrl()}?action=get_pending&adminPassword=${encodeURIComponent(password)}`;
+  const url = IS_DEV ? '/api/pending?action=get_pending' : `${getApiUrl()}?action=get_pending`;
   const res = await fetch(url, {
-    headers: {
-      'X-Admin-Password': password
-    }
+    headers: authHeaders()
   });
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
@@ -213,12 +260,9 @@ export async function getPendingSubmissions(password) {
  */
 export async function submitPendingProfile(formData, familyPassword) {
   const url = IS_DEV ? '/api/pending' : getApiUrl();
-  formData.append('familyPassword', familyPassword);
   const res = await fetch(url, {
     method: 'POST',
-    headers: {
-      'X-Family-Password': familyPassword
-    },
+    headers: authHeaders(),
     body: formData
   });
   const data = await res.json();
@@ -239,13 +283,10 @@ export async function deletePendingSubmission(pendingId, adminPassword) {
   const formData = new FormData();
   formData.append('action', 'delete_pending');
   formData.append('pendingId', pendingId);
-  formData.append('adminPassword', adminPassword);
   
   const res = await fetch(url, {
     method: 'POST',
-    headers: {
-      'X-Admin-Password': adminPassword
-    },
+    headers: authHeaders(),
     body: formData
   });
   const data = await res.json();
@@ -270,13 +311,7 @@ export async function fetchSettings() {
 
   const api = getApiUrl();
   const settingsUrl = api.includes('?') ? `${api}&action=get_settings` : `${api}?action=get_settings`;
-  const password = sessionStorage.getItem('vamsha_admin_pwd') || localStorage.getItem('vamsha_decrypt_pwd') || '';
-  
-  const headers = {};
-  if (password) {
-    headers['X-Admin-Password'] = password;
-    headers['X-Family-Password'] = password;
-  }
+  const headers = authHeaders();
 
   const res = await fetch(settingsUrl + '&t=' + Date.now(), {
     headers

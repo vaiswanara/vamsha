@@ -5,7 +5,7 @@ import {
   GitFork, Heart, FileText, ChevronDown, ChevronUp, Play, Pause, Trash2,
   X, Eye, EyeOff, Copy, Check, Lock
 } from 'lucide-react';
-import { saveProfiles, isStaticHosting, getApiUrl, getSettingsUrl, getSaveSettingsUrl, getHistoryUrl, getClearHistoryUrl, getBulkMapLocalUrl, getBulkMapCloudinaryUrl, fetchSettings } from '../lib/api';
+import { saveProfiles, isStaticHosting, getApiUrl, getSettingsUrl, getSaveSettingsUrl, getHistoryUrl, getClearHistoryUrl, getBulkMapLocalUrl, getBulkMapCloudinaryUrl, fetchSettings , loginWithPassword } from '../lib/api';
 import { encryptData } from '../lib/crypto';
 import { getAdminPassword } from './AdminGate';
 import SearchableSelect from './SearchableSelect';
@@ -128,7 +128,7 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Admin-Password': password
+          'Authorization': `Bearer ${password}`
         },
         body: JSON.stringify(payload)
       });
@@ -189,7 +189,7 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Admin-Password': password
+          'Authorization': `Bearer ${password}`
         },
         body: JSON.stringify(payload)
       });
@@ -221,7 +221,7 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Admin-Password': password
+          'Authorization': `Bearer ${password}`
         }
       });
       
@@ -520,7 +520,7 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Admin-Password': password
+          'Authorization': `Bearer ${password}`
         },
         body: JSON.stringify(payload)
       });
@@ -586,7 +586,7 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Admin-Password': password
+          'Authorization': `Bearer ${password}`
         },
         body: JSON.stringify(payload)
       });
@@ -718,13 +718,10 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
   const handleExportEncryptedJSON = async () => {
     try {
       const plaintext = JSON.stringify(profiles, null, 2);
-      let familyPwd = localStorage.getItem('vamsha_family_encrypt_pwd') || localStorage.getItem('vamsha_decrypt_pwd') || '';
-      if (!familyPwd) {
-        const familyPwdPrompt = prompt("Enter the Family Password to encrypt the database (users must enter this password to view the tree):", "vamsha@1982");
-        if (familyPwdPrompt === null) return; // Cancelled
-        familyPwd = familyPwdPrompt.trim() || 'vamsha@1982';
-        localStorage.setItem('vamsha_family_encrypt_pwd', familyPwd);
-      }
+      // Password is asked each time and never stored in the browser.
+      const familyPwdPrompt = prompt("Enter the Family Password to encrypt the database (users must enter this password to view the tree):");
+      if (familyPwdPrompt === null || !familyPwdPrompt.trim()) return; // Cancelled
+      const familyPwd = familyPwdPrompt.trim();
       const encryptedBase64 = await encryptData(plaintext, familyPwd);
       const encryptedPayload = {
         encrypted: true,
@@ -798,36 +795,18 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
       const password = wipePassword.trim();
       const isStatic = isStaticHosting();
       
-      // Verify password
+      // Verify password on the server (exchanges it for a session token).
       if (isStatic) {
-        const expectedHash = window.VAMSHA_CONFIG?.adminPasswordHash || import.meta.env.VITE_ADMIN_PASSWORD_HASH;
-        if (expectedHash) {
-          const msgBuffer = new TextEncoder().encode(password);
-          const hashBuffer = await window.crypto.subtle.digest('SHA-256', msgBuffer);
-          const hashArray = Array.from(new Uint8Array(hashBuffer));
-          const hashedInput = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-          if (hashedInput !== expectedHash) {
-            setToast({ message: '❌ Invalid admin password.', type: 'error' });
-            setWipeVerifying(false);
-            return;
-          }
-        }
-      } else {
-        const IS_DEV = import.meta.env.DEV;
-        const url = IS_DEV ? '/api/save' : getApiUrl();
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Admin-Password': password,
-          },
-          body: JSON.stringify({ __ping: true }),
-        });
-        if (res.status === 401) {
-          setToast({ message: '❌ Invalid admin password.', type: 'error' });
-          setWipeVerifying(false);
-          return;
-        }
+        setToast({ message: '❌ Wipe needs the server API. Static hosting cannot verify passwords securely.', type: 'error' });
+        setWipeVerifying(false);
+        return;
+      }
+      try {
+        await loginWithPassword(password, 'admin');
+      } catch (err) {
+        setToast({ message: '❌ Invalid admin password.', type: 'error' });
+        setWipeVerifying(false);
+        return;
       }
 
       // Password verified! Perform the wipe
@@ -838,7 +817,7 @@ export default function SettingsEditor({ profiles, setProfiles, handleEditFromLi
         localStorage.setItem('vamsha_local_profiles', JSON.stringify(emptyProfiles));
 
         const plaintext = JSON.stringify(emptyProfiles, null, 2);
-        const encryptedBase64 = await encryptData(plaintext, 'vamsha@1982');
+        const encryptedBase64 = await encryptData(plaintext, password);
         const encryptedPayload = {
           encrypted: true,
           data: encryptedBase64

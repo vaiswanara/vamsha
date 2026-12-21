@@ -1,36 +1,22 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Eye, EyeOff, Lock, TreePine } from 'lucide-react';
-import { getApiUrl, isStaticHosting } from '../lib/api';
-
-async function sha256(message) {
-  const msgBuffer = new TextEncoder().encode(message);
-  const hashBuffer = await window.crypto.subtle.digest('SHA-256', msgBuffer);
-  const hashArray = Array.from(new Uint8Array(hashBuffer));
-  const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-  return hashHex;
-}
+import { isStaticHosting, loginWithPassword, getSessionToken, isAdminSession, clearSession } from '../lib/api';
 
 /**
  * AdminGate — wraps the Admin panel with a password screen.
- * Password is stored in sessionStorage once verified,
- * so saves within the same browser session are silent.
- *
- * The password is NOT verified client-side — the first "Save to Server"
- * action will validate it against save.php. We pre-check with a lightweight
- * ping so the gate feels instant.
+ * The password is exchanged once for a signed session token;
+ * only the token is kept in sessionStorage, never the password.
  */
-const STORAGE_KEY = 'vamsha_admin_pwd';
-
+// Backwards-compatible accessor: now returns the session token, not a password.
+// Existing admin components pass this value to the API, which accepts the token.
 export function getAdminPassword() {
-  return sessionStorage.getItem(STORAGE_KEY) ?? '';
+  return isAdminSession() ? getSessionToken() : '';
 }
-
-export function clearAdminPassword() {
-  sessionStorage.removeItem(STORAGE_KEY);
-}
+export function getAdminSessionToken() { return getAdminPassword(); }
+export function clearAdminPassword() { clearSession(); }
 
 export default function AdminGate({ children }) {
-  const [authed, setAuthed] = useState(() => !!sessionStorage.getItem(STORAGE_KEY));
+  const [authed, setAuthed] = useState(() => isAdminSession());
   const [pwd, setPwd] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const [error, setError] = useState('');
@@ -44,56 +30,20 @@ export default function AdminGate({ children }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!pwd.trim()) return;
-
     setVerifying(true);
     setError('');
-
     try {
-      const isStatic = isStaticHosting();
-      const expectedHash = window.VAMSHA_CONFIG?.adminPasswordHash || import.meta.env.VITE_ADMIN_PASSWORD_HASH;
-
-      if (isStatic && expectedHash) {
-        const hashedInput = await sha256(pwd.trim());
-        if (hashedInput === expectedHash) {
-          sessionStorage.setItem(STORAGE_KEY, pwd.trim());
-          setAuthed(true);
-        } else {
-          setError('Wrong password. Please try again.');
-          setPwd('');
-          inputRef.current?.focus();
-        }
+      if (isStaticHosting()) {
+        setError('Admin login needs the server API. Static hosting cannot verify passwords securely.');
         return;
       }
-
-      // Quick verification ping — POST empty array with provided password
-      // api.php will return 401 if wrong, 200 if correct
-      const IS_DEV = import.meta.env.DEV;
-      const url = IS_DEV ? '/api/save' : getApiUrl();
-
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Admin-Password': pwd.trim(),
-        },
-        // Send current real data to avoid accidental corruption;
-        // we just need the auth response, so send a harmless ping marker
-        body: JSON.stringify({ __ping: true }),
-      });
-
-      if (res.status === 401) {
-        setError('Wrong password. Please try again.');
-        setPwd('');
-        inputRef.current?.focus();
-      } else {
-        // Any non-401 (including 400 for invalid JSON __ping) = password OK
-        sessionStorage.setItem(STORAGE_KEY, pwd.trim());
-        setAuthed(true);
-      }
-    } catch {
-      // Network error — still let them in; save will catch real errors
-      sessionStorage.setItem(STORAGE_KEY, pwd.trim());
+      await loginWithPassword(pwd.trim(), 'admin');
+      setPwd('');
       setAuthed(true);
+    } catch (err) {
+      setError(err.message || 'Wrong password. Please try again.');
+      setPwd('');
+      inputRef.current?.focus();
     } finally {
       setVerifying(false);
     }

@@ -110,7 +110,7 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'X-Admin-Password': password
+            'Authorization': `Bearer ${password}`
           },
           body: JSON.stringify({
             url: formData.photoUrl,
@@ -1347,7 +1347,7 @@ const PhotoCropModal = ({ isOpen, onClose, initialPhotoUrl, onUploadSuccess, upl
 
       const headers = {};
       if (uploadService !== 'cloudinary') {
-        headers['X-Admin-Password'] = getAdminPassword() || '';
+        const _token = getAdminPassword(); if (_token) headers['Authorization'] = `Bearer ${_token}`;
       }
 
       const res = await fetch(uploadUrl, {

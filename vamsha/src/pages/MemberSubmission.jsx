@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Calendar, MapPin, Phone, Mail, Lock, CheckCircle, ArrowLeft, Eye, EyeOff } from 'lucide-react';
-import { submitPendingProfile, fetchSettings } from '../lib/api';
+import { submitPendingProfile, fetchSettings, loginWithPassword, getSessionToken, clearSession } from '../lib/api';
 import SearchableSelect from '../components/SearchableSelect';
 
 const NAKSHATRAS = [
@@ -41,9 +41,7 @@ const MemberSubmission = ({ profiles = [] }) => {
   const navigate = useNavigate();
 
   // --- PASSWORD GATE STATE ---
-  const [password, setPassword] = useState(() => {
-    return sessionStorage.getItem('vamsha_family_pwd') || sessionStorage.getItem('vamsha_admin_pwd') || '';
-  });
+  const [password, setPassword] = useState(() => getSessionToken() ? 'session' : '');
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -110,15 +108,20 @@ const MemberSubmission = ({ profiles = [] }) => {
   }, []);
 
   // Handle password check
-  const handlePasswordSubmit = (e) => {
+  const handlePasswordSubmit = async (e) => {
     e.preventDefault();
     if (!passwordInput.trim()) {
       setPasswordError('Password cannot be empty');
       return;
     }
-    sessionStorage.setItem('vamsha_family_pwd', passwordInput.trim());
-    setPassword(passwordInput.trim());
-    setPasswordError('');
+    try {
+      await loginWithPassword(passwordInput.trim());
+      setPasswordInput('');
+      setPassword('session');
+      setPasswordError('');
+    } catch (err) {
+      setPasswordError(err.message || 'Invalid family password. Please try again.');
+    }
   };
 
   const handleInputChange = (e) => {
@@ -269,7 +272,7 @@ const MemberSubmission = ({ profiles = [] }) => {
     } catch (err) {
       setStatus({ type: 'error', text: err.message || 'Failed to submit profile. Please verify your family password.' });
       if (err.message.includes('password') || err.message.includes('401')) {
-        sessionStorage.removeItem('vamsha_family_pwd');
+        clearSession();
         setPassword('');
         setPasswordError('Invalid family password. Please try again.');
       }
