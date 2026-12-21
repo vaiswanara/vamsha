@@ -3,6 +3,7 @@ import { Edit2, Plus, Trash2, X } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
 import { deletePendingSubmission, getHistoryUrl, getDownloadPhotoUrl, getSettingsUrl, getUploadUrl, fetchSettings, getPidPrefix, authHeaders } from '../lib/api';
 import { getAdminPassword } from './AdminGate';
+import { explicitGotram, resolveDisplayGotram } from '../lib/gotram';
 const COMMON_GOTRAMS = [
   'Kashyapa', 'Bharadwaja', 'Haritasa', 'Koundinya', 'Srivatsa', 'Vadhula', 
   'Viswamitra', 'Gautama', 'Atri', 'Vasishtha', 'Angirasa', 'Jamadagni', 'Moundilya',
@@ -342,6 +343,9 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
     if (p) { 
       setFormData({
         ...p,
+        // Show inherited gotram like the public tree; raw field is
+        // often blank because it is stored on a relative.
+        gotram: resolveDisplayGotram(profiles, p),
         dob: normalizeDateToYmd(p.dob),
         deathDate: normalizeDateToYmd(p.deathDate)
       }); 
@@ -435,6 +439,23 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
     // Filter out empty spouse strings
     const cleanSpouseIds = (formData.spouseIds || []).filter(id => id && id.trim() !== '');
     const cleanFormData = { ...formData, spouseIds: cleanSpouseIds };
+    // Never wipe gotram on save: blank keeps the stored value, and an
+    // unchanged inherited value is not materialised onto this profile.
+    delete cleanFormData.gotra;
+    const existingRaw = profiles.find(p => p.pid === cleanFormData.pid);
+    const enteredGotram = (cleanFormData.gotram || '').trim();
+    if (!enteredGotram) {
+      if (existingRaw && explicitGotram(existingRaw)) {
+        cleanFormData.gotram = explicitGotram(existingRaw);
+      } else {
+        delete cleanFormData.gotram;
+      }
+    } else if (existingRaw && !explicitGotram(existingRaw) &&
+               enteredGotram === resolveDisplayGotram(profiles, existingRaw)) {
+      delete cleanFormData.gotram;
+    } else {
+      cleanFormData.gotram = enteredGotram;
+    }
 
     let updatedProfiles = [...profiles];
 

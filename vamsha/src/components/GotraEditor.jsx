@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Save, GitBranch, Search, HelpCircle } from 'lucide-react';
+import { resolveBirthGotram } from '../lib/gotram';
 
 const COMMON_GOTRAMS = [
   'Koundinya',
@@ -67,7 +68,9 @@ const GotraEditor = ({ profiles, setProfiles }) => {
   useEffect(() => {
     const initial = {};
     rootAncestors.forEach(r => {
-      initial[r.pid] = r.gotram || '';
+      // Raw gotram is often stored on a descendant, not the root;
+      // resolve by inheritance like the public tree does.
+      initial[r.pid] = resolveBirthGotram(profiles, r.pid);
     });
     setEditedGotrams(initial);
   }, [profiles]);
@@ -79,15 +82,14 @@ const GotraEditor = ({ profiles, setProfiles }) => {
   const handleSave = () => {
     const updatedProfiles = profiles.map(p => {
       if (editedGotrams[p.pid] !== undefined) {
-        // Strip whitespace
         const val = editedGotrams[p.pid].trim();
-        if (val) {
-          return { ...p, gotram: val };
-        } else {
-          // If cleared, remove gotram field from raw profile
-          const { gotram, ...rest } = p;
-          return rest;
-        }
+        // Never wipe: a blank field leaves existing data untouched.
+        // The explicit value may live on a descendant, so clearing
+        // here must not delete the lineage gotram.
+        if (!val) return p;
+        if (val === resolveBirthGotram(profiles, p.pid) && p.gotram === val) return p;
+        const { gotra, ...rest } = p;
+        return { ...rest, gotram: val };
       }
       return p;
     });
