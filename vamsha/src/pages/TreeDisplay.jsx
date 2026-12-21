@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Info, Home, UserCheck, Search, X } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import SearchableSelect from '../components/SearchableSelect';
+import { buildPersonOptions } from '../lib/personOptions.js';
 import { useLanguage } from '../context/LanguageContext';
 import { useSearchParams } from 'react-router-dom';
 
@@ -107,12 +108,11 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
   }, [searchParams, profiles]);
 
   const searchOptions = useMemo(() => {
-    return profiles.map(p => {
-      const displayName = `${p.isDeceased ? t('sidebar.late') + ' ' : ''}${p.surName ? p.surName + ' ' : ''}${p.firstName}`;
-      return {
-        value: p.pid,
-        label: `${displayName} (${p.pid})`
-      };
+    const latePrefix = t('sidebar.late');
+    return buildPersonOptions(profiles).map(option => {
+      const person = profiles.find(p => p.pid === option.value);
+      if (!person || !person.isDeceased) return option;
+      return { ...option, label: `${latePrefix} ${option.label}` };
     }).sort((a, b) => a.label.localeCompare(b.label));
   }, [profiles, t]);
 

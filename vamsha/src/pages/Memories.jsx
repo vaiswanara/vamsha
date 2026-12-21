@@ -4,6 +4,7 @@ import { BookOpen, Plus, Heart, Calendar, User, Search, X, Eye, EyeOff, FileText
 import { useLanguage } from '../context/LanguageContext';
 import { saveProfiles } from '../lib/api';
 import SearchableSelect from '../components/SearchableSelect';
+import { buildPersonOptions } from '../lib/personOptions.js';
 
 const Memories = ({ profiles, setProfiles, setSavedProfilesBaseline, setFocusedPid }) => {
   const { t } = useLanguage();
@@ -175,12 +176,9 @@ const Memories = ({ profiles, setProfiles, setSavedProfilesBaseline, setFocusedP
 
   // Person dropdown options
   const personOptions = useMemo(() => {
-    return [...profiles]
-      .sort((a, b) => (a.firstName || '').localeCompare(b.firstName || ''))
-      .map(p => ({
-        value: p.pid,
-        label: `${p.firstName} ${p.surName} (${p.pid})`
-      }));
+    const subset = [...profiles]
+      .sort((a, b) => (a.firstName || '').localeCompare(b.firstName || ''));
+    return buildPersonOptions(profiles, subset);
   }, [profiles]);
 
   // Toggle read more/less

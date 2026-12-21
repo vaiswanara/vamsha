@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Edit2, Plus, Trash2, X } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
+import { buildPersonOptions } from '../lib/personOptions.js';
 import { deletePendingSubmission, getHistoryUrl, getDownloadPhotoUrl, getSettingsUrl, getUploadUrl, fetchSettings, getPidPrefix, authHeaders } from '../lib/api';
 import { getAdminPassword } from './AdminGate';
 import { explicitGotram, resolveDisplayGotram } from '../lib/gotram';
@@ -555,10 +556,7 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
             onChange={handleSearchChange}
             options={[
               { value: '', label: '-- Add New --' },
-              ...sortedProfiles.map(p => ({
-                value: p.pid,
-                label: `${p.firstName} ${p.surName} (${p.pid})`
-              }))
+              ...buildPersonOptions(profiles, sortedProfiles)
             ]}
             style={{ minWidth: '220px' }}
           />
@@ -595,10 +593,7 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
                 placeholder="-- Create New Profile (Default) --"
                 options={[
                   { value: '', label: '-- Create New Profile (Default) --' },
-                  ...sortedProfiles.map(p => ({
-                    value: p.pid,
-                    label: `${p.firstName} ${p.surName} (${p.pid})`
-                  }))
+                  ...buildPersonOptions(profiles, sortedProfiles)
                 ]}
               />
             </div>
@@ -710,10 +705,7 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
                   placeholder="-- Select Father --"
                   options={[
                     { value: '', label: '-- Select Father --' },
-                    ...sortedProfiles.filter(p => p.gender === 'Male' && p.pid !== formData.pid).map(p => ({
-                      value: p.pid,
-                      label: `${p.firstName} ${p.surName} (${p.pid})`
-                    }))
+                    ...buildPersonOptions(profiles, sortedProfiles.filter(p => p.gender === 'Male' && p.pid !== formData.pid))
                   ]}
                 />
               </div>
@@ -726,10 +718,7 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
                   placeholder="-- Select Mother --"
                   options={[
                     { value: '', label: '-- Select Mother --' },
-                    ...sortedProfiles.filter(p => p.gender === 'Female' && p.pid !== formData.pid).map(p => ({
-                      value: p.pid,
-                      label: `${p.firstName} ${p.surName} (${p.pid})`
-                    }))
+                    ...buildPersonOptions(profiles, sortedProfiles.filter(p => p.gender === 'Female' && p.pid !== formData.pid))
                   ]}
                 />
               </div>
@@ -802,10 +791,7 @@ const SingleEditor = ({ profiles, setProfiles, profileToEdit, setProfileToEdit, 
                       placeholder="-- Select Spouse --"
                       options={[
                         { value: '', label: '-- Select Spouse --' },
-                        ...sortedProfiles.filter(p => p.gender !== formData.gender && p.pid !== formData.pid).map(p => ({
-                          value: p.pid,
-                          label: `${p.firstName} ${p.surName} (${p.pid})`
-                        }))
+                        ...buildPersonOptions(profiles, sortedProfiles.filter(p => p.gender !== formData.gender && p.pid !== formData.pid))
                       ]}
                     />
                   </div>

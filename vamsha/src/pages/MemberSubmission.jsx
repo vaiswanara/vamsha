@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Calendar, MapPin, Phone, Mail, Lock, CheckCircle, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { submitPendingProfile, fetchSettings, loginWithPassword, getSessionToken, clearSession } from '../lib/api';
 import SearchableSelect from '../components/SearchableSelect';
+import { buildPersonOptions } from '../lib/personOptions.js';
 
 const NAKSHATRAS = [
   'Aswini', 'Bharani', 'Krittika', 'Rohini', 'Mrigasira', 'Ardra', 'Punarvasu',
@@ -562,10 +563,7 @@ const MemberSubmission = ({ profiles = [] }) => {
                 placeholder="-- Choose Member --"
                 options={[
                   { value: '', label: '-- Choose Member --' },
-                  ...profiles.map(p => ({
-                    value: p.pid,
-                    label: `${p.firstName} ${p.surName} (${p.pid})`
-                  }))
+                  ...buildPersonOptions(profiles)
                 ]}
               />
               <p style={{ fontSize: '0.72rem', color: '#666', margin: '0.3rem 0 0 0' }}>

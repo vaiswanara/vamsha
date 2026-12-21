@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import SearchableSelect from './SearchableSelect';
+import { buildPersonOptions } from '../lib/personOptions.js';
 import { getPidPrefix } from '../lib/api';
 
 const BulkEditor = ({ profiles, setProfiles }) => {
@@ -252,10 +253,7 @@ const BulkEditor = ({ profiles, setProfiles }) => {
                   onChange={handlePrimaryChange}
                   options={[
                     { value: '', label: '-- Create New Member --' },
-                    ...sortedProfiles.map(p => ({
-                      value: p.pid,
-                      label: `${p.firstName} ${p.surName} (${p.pid})`
-                    }))
+                    ...buildPersonOptions(profiles, sortedProfiles)
                   ]}
                 />
               </div>
@@ -322,10 +320,7 @@ const BulkEditor = ({ profiles, setProfiles }) => {
                     }}
                     options={[
                       { value: '', label: '-- Create New Spouse --' },
-                      ...sortedProfiles.filter(p => p.pid !== primaryMember.pid).map(p => ({
-                        value: p.pid,
-                        label: `${p.firstName} ${p.surName} (${p.pid})`
-                      }))
+                      ...buildPersonOptions(profiles, sortedProfiles.filter(p => p.pid !== primaryMember.pid))
                     ]}
                   />
                 </div>
@@ -375,10 +370,7 @@ const BulkEditor = ({ profiles, setProfiles }) => {
                   }}
                   options={[
                     { value: '', label: '-- Create New Father --' },
-                    ...sortedProfiles.filter(p => p.gender === 'Male' && p.pid !== primaryMember.pid).map(p => ({
-                      value: p.pid,
-                      label: `${p.firstName} ${p.surName} (${p.pid})`
-                    }))
+                    ...buildPersonOptions(profiles, sortedProfiles.filter(p => p.gender === 'Male' && p.pid !== primaryMember.pid))
                   ]}
                 />
                 {!parents.father.pid && (
@@ -415,10 +407,7 @@ const BulkEditor = ({ profiles, setProfiles }) => {
                   }}
                   options={[
                     { value: '', label: '-- Create New Mother --' },
-                    ...sortedProfiles.filter(p => p.gender === 'Female' && p.pid !== primaryMember.pid).map(p => ({
-                      value: p.pid,
-                      label: `${p.firstName} ${p.surName} (${p.pid})`
-                    }))
+                    ...buildPersonOptions(profiles, sortedProfiles.filter(p => p.gender === 'Female' && p.pid !== primaryMember.pid))
                   ]}
                 />
                 {!parents.mother.pid && (
@@ -516,10 +505,7 @@ const BulkEditor = ({ profiles, setProfiles }) => {
                           }}
                           options={[
                             { value: '', label: '-- New Child --' },
-                            ...sortedProfiles.filter(p => p.pid !== primaryMember.pid).map(p => ({
-                              value: p.pid,
-                              label: `${p.firstName} ${p.surName} (${p.pid})`
-                            }))
+                            ...buildPersonOptions(profiles, sortedProfiles.filter(p => p.pid !== primaryMember.pid))
                           ]}
                         />
                       </div>
