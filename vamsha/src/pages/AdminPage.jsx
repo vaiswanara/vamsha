@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { Users, Edit3, UserPlus, Save, CheckCircle, AlertCircle, LogOut, Camera, Moon, GitBranch, Sliders, X, Eye, EyeOff, ChevronDown, Download, Upload, ClipboardList } from 'lucide-react';
 import BulkEditor from '../components/BulkEditor';
 import SingleEditor from '../components/SingleEditor';
@@ -144,10 +144,53 @@ function PasswordModal({ onConfirm, onCancel, saving }) {
 }
 
 // ── Main Admin Page ───────────────────────────────────────────────────────────
+const ADMIN_TABS = ['single', 'bulk', 'photos', 'jyotisha', 'gotra', 'cloudinary', 'pending', 'settings', 'list'];
+
 const AdminPage = ({ profiles, setProfiles, savedProfilesBaseline, setSavedProfilesBaseline }) => {
   const location = useLocation();
-  const [activeTab, setActiveTab] = useState('single');
-  const [profileToEdit, setProfileToEdit] = useState(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab');
+  const [activeTab, setActiveTabState] = useState(ADMIN_TABS.includes(initialTab) ? initialTab : 'single');
+  const [profileToEdit, setProfileToEditState] = useState(null);
+  const [listSearch, setListSearch] = useState('');
+  const [listPage, setListPage] = useState(1);
+  const loadedEditPidRef = useRef(null);
+
+  // Tab + person in URL (?tab=list, ?tab=single&pid=PIDxxxx) so refresh,
+  // back/forward and shared links preserve the admin view.
+  const setActiveTab = (tab) => {
+    setActiveTabState(tab);
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', tab);
+    if (tab !== 'single') next.delete('pid');
+    setSearchParams(next);
+  };
+  const setProfileToEdit = (profile) => {
+    setProfileToEditState(profile);
+    if (profile && profile.pid) {
+      loadedEditPidRef.current = profile.pid;
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'single');
+      next.set('pid', profile.pid);
+      setSearchParams(next);
+    }
+    // Clearing profileToEdit (editor consumed it) keeps pid in the URL
+    // so a refresh reloads the same person.
+  };
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab && ADMIN_TABS.includes(tab) && tab !== activeTab) setActiveTabState(tab);
+    const pid = searchParams.get('pid');
+    if (pid && pid !== loadedEditPidRef.current && profiles && profiles.length) {
+      const person = profiles.find(pr => pr.pid === pid);
+      if (person) {
+        loadedEditPidRef.current = pid;
+        setProfileToEditState(person);
+        setActiveTabState('single');
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, profiles]);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState(null); // { message, type }
   const [dataDropdownOpen, setDataDropdownOpen] = useState(false);
@@ -228,6 +271,7 @@ const AdminPage = ({ profiles, setProfiles, savedProfilesBaseline, setSavedProfi
   };
 
   const handleLogout = () => {
+    if (hasUnsavedChanges && !window.confirm('You have unsaved changes. Logout anyway?')) return;
     clearAdminPassword();
     window.location.reload();
   };
@@ -509,6 +553,12 @@ const AdminPage = ({ profiles, setProfiles, savedProfilesBaseline, setSavedProfi
         </div>
       </div>
 
+      {hasUnsavedChanges && (
+        <div role="alert" style={{ margin: '0 1rem 1rem', padding: '0.75rem 1rem', borderRadius: '8px', background: '#FFF3CD', border: '1px solid #E6C87A', color: '#664D03', fontWeight: 600 }}>
+          ⚠️ You have unsaved changes. Click “Save to Server” before leaving this page.
+        </div>
+      )}
+
       <div className="admin-content-wide">
         {activeTab === 'single' && (
           <SingleEditor
@@ -553,9 +603,16 @@ const AdminPage = ({ profiles, setProfiles, savedProfilesBaseline, setSavedProfi
         )}
 
         {activeTab === 'list' && (() => {
-          const sorted = [...profiles].sort((a, b) => `${a.firstName} ${a.surName}`.localeCompare(`${b.firstName} ${b.surName}`));
-          const males = sorted.filter(p => p.gender === 'Male');
-          const females = sorted.filter(p => p.gender === 'Female');
+          const query = listSearch.trim().toLowerCase();
+          const sorted = [...profiles]
+            .filter(p => !query || `${p.firstName || ''} ${p.surName || ''} ${p.pid || ''} ${p.gotram || ''}`.toLowerCase().includes(query))
+            .sort((a, b) => `${a.firstName} ${a.surName}`.localeCompare(`${b.firstName} ${b.surName}`));
+          const PAGE_SIZE = 50;
+          const totalPages = Math.max(1, Math.ceil(sorted.length / PAGE_SIZE));
+          const page = Math.min(listPage, totalPages);
+          const pageProfiles = sorted.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+          const males = pageProfiles.filter(p => p.gender === 'Male');
+          const females = pageProfiles.filter(p => p.gender === 'Female');
 
           const renderCard = (profile) => {
             const father = profiles.find(p => p.pid === profile.fatherId);
@@ -598,7 +655,21 @@ const AdminPage = ({ profiles, setProfiles, savedProfilesBaseline, setSavedProfi
 
           return (
             <div className="card full-width-card">
-              <h2 className="card-title">Manage Profiles ({profiles.length})</h2>
+              <h2 className="card-title">Manage Profiles ({sorted.length}{query ? ` of ${profiles.length}` : ''})</h2>
+              <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '1rem' }}>
+                <input
+                  type="search"
+                  value={listSearch}
+                  onChange={(e) => { setListSearch(e.target.value); setListPage(1); }}
+                  placeholder="Search name, PID or gotram…"
+                  aria-label="Search profiles"
+                  style={{ flex: '1 1 260px', padding: '0.65rem 0.9rem', borderRadius: '8px', border: '1.5px solid #ddd', fontSize: '0.95rem' }}
+                />
+                <button className="btn btn-secondary btn-sm" disabled={page <= 1} onClick={() => setListPage(page - 1)}>← Prev</button>
+                <span style={{ fontSize: '0.9rem', color: '#666' }}>Page {page} of {totalPages}</span>
+                <button className="btn btn-secondary btn-sm" disabled={page >= totalPages} onClick={() => setListPage(page + 1)}>Next →</button>
+              </div>
+              {sorted.length === 0 && <p style={{ color: '#aaa' }}>No profiles match your search.</p>}
               <div className="profiles-split-grid">
                 {/* Male Column */}
                 <div>

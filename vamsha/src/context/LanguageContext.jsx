@@ -19,14 +19,16 @@ export function LanguageProvider({ children }) {
 
   const t = (key, vars = {}) => {
     const keys = key.split('.');
-    let val = translations[language];
-    for (const k of keys) {
-      if (val && typeof val === 'object') {
-        val = val[k];
-      } else {
-        return key;
+    const lookup = (lang) => {
+      let val = translations[lang];
+      for (const k of keys) {
+        if (val && typeof val === 'object') val = val[k];
+        else return undefined;
       }
-    }
+      return typeof val === 'string' ? val : undefined;
+    };
+    // Fall back to English so missing keys never show raw i18n keys.
+    const val = lookup(language) ?? lookup('en');
     if (typeof val !== 'string') return key;
     
     let result = val;

@@ -216,7 +216,9 @@
     "btn_delete": "ಅಳಿಸಿ",
     "toast_edit_success": "ಯಶಸ್ಸು! ನೆನಪನ್ನು ಯಶಸ್ವಿಯಾಗಿ ತಿದ್ದಲಾಗಿದೆ.",
     "toast_delete_success": "ಯಶಸ್ಸು! ನೆನಪನ್ನು ಯಶಸ್ವಿಯಾಗಿ ಅಳಿಸಲಾಗಿದೆ.",
-    "form_passcode_delete": "ಅಳಿಸಲು ಪಾಸ್‌ಕೋಡ್ ನಮೂದಿಸಿ"
+    "form_passcode_delete": "ಅಳಿಸಲು ಪಾಸ್‌ಕೋಡ್ ನಮೂದಿಸಿ",
+    "view_list": "ಎಲ್ಲಾ ನೆನಪುಗಳು",
+    "view_gallery": "ಫೋಟೋ ಗ್ಯಾಲರಿ"
   },
   "timeline": {
     "title": "ವಂಶದ ಇತಿಹಾಸ ಮತ್ತು ಕಾಲಗತಿ",

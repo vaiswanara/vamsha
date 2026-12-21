@@ -5,6 +5,7 @@ import initialData from '../data.json';
 import Sidebar from '../components/Sidebar';
 import SearchableSelect from '../components/SearchableSelect';
 import { useLanguage } from '../context/LanguageContext';
+import { useSearchParams } from 'react-router-dom';
 
 
 // Utility to calculate exact relationship tag based on language
@@ -91,6 +92,21 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
   const [isExporting, setIsExporting] = useState(false);
   const [isExportingMode, setIsExportingMode] = useState(false);
   const [showSearch, setShowSearch] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Person ID in URL (?pid=PIDxxxx): refresh/share/back preserve the person.
+  const focusPerson = (pid) => {
+    if (!pid) return;
+    setFocusedPid(pid);
+    if (searchParams.get('pid') !== pid) setSearchParams({ pid });
+  };
+  useEffect(() => {
+    const pid = searchParams.get('pid');
+    if (pid && pid !== focusedPid && profiles.some(pr => pr.pid === pid)) {
+      setFocusedPid(pid);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, profiles]);
 
   const searchOptions = useMemo(() => {
     return profiles.map(p => {
@@ -403,7 +419,7 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
                 options={searchOptions}
                 value={focusedPid}
                 onChange={(e) => {
-                  setFocusedPid(e.target.value);
+                  focusPerson(e.target.value);
                 }}
                 placeholder={t('tree.search_placeholder')}
                 style={{ width: '100%' }}
@@ -468,7 +484,7 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
                   person={p}
                   type={p.gender === 'Male' ? 'father' : 'mother'}
                   focusedPerson={treeData.person}
-                  onFocus={setFocusedPid}
+                  onFocus={focusPerson}
                   onInfo={setSidebarPerson}
                 />
               ))}
@@ -490,15 +506,15 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
               <div className="card-content row-flex wrap">
                 {/* Elder Siblings */}
                 {treeData.elderSiblings.map(s => (
-                  <PersonIcon key={s.pid} person={s} type="sibling" isElder={true} focusedPerson={treeData.person} onFocus={setFocusedPid} onInfo={setSidebarPerson} />
+                  <PersonIcon key={s.pid} person={s} type="sibling" isElder={true} focusedPerson={treeData.person} onFocus={focusPerson} onInfo={setSidebarPerson} />
                 ))}
 
                 {/* Focused Person */}
-                <PersonIcon person={treeData.person} isFocused={true} focusedPerson={treeData.person} onFocus={setFocusedPid} onInfo={setSidebarPerson} />
+                <PersonIcon person={treeData.person} isFocused={true} focusedPerson={treeData.person} onFocus={focusPerson} onInfo={setSidebarPerson} />
 
                 {/* Younger Siblings */}
                 {treeData.youngerSiblings.map(s => (
-                  <PersonIcon key={s.pid} person={s} type="sibling" isElder={false} focusedPerson={treeData.person} onFocus={setFocusedPid} onInfo={setSidebarPerson} />
+                  <PersonIcon key={s.pid} person={s} type="sibling" isElder={false} focusedPerson={treeData.person} onFocus={focusPerson} onInfo={setSidebarPerson} />
                 ))}
               </div>
             </div>
@@ -518,10 +534,10 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
               </div>
               <div className="card-content row-flex" style={{ flexWrap: 'nowrap', gap: '0.25rem', justifyContent: 'center' }}>
                 {/* Selected Person Profile */}
-                <PersonIcon person={treeData.person} isFocused={true} focusedPerson={treeData.person} onFocus={setFocusedPid} onInfo={setSidebarPerson} />
+                <PersonIcon person={treeData.person} isFocused={true} focusedPerson={treeData.person} onFocus={focusPerson} onInfo={setSidebarPerson} />
                 
                 {/* Spouse Profile */}
-                <PersonIcon key={spouse.pid} person={spouse} type="spouse" focusedPerson={treeData.person} onFocus={setFocusedPid} onInfo={setSidebarPerson} />
+                <PersonIcon key={spouse.pid} person={spouse} type="spouse" focusedPerson={treeData.person} onFocus={focusPerson} onInfo={setSidebarPerson} />
               </div>
             </div>
 
@@ -537,7 +553,7 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
                   </div>
                   <div className="children-section row-flex wrap">
                     {spouseChildren.map(c => (
-                      <PersonIcon key={c.pid} person={c} type="child" focusedPerson={treeData.person} onFocus={setFocusedPid} onInfo={setSidebarPerson} />
+                      <PersonIcon key={c.pid} person={c} type="child" focusedPerson={treeData.person} onFocus={focusPerson} onInfo={setSidebarPerson} />
                     ))}
                   </div>
                 </div>
@@ -558,7 +574,7 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
               </div>
               <div className="children-section row-flex wrap">
                 {remainingChildren.map(c => (
-                  <PersonIcon key={c.pid} person={c} type="child" focusedPerson={treeData.person} onFocus={setFocusedPid} onInfo={setSidebarPerson} />
+                  <PersonIcon key={c.pid} person={c} type="child" focusedPerson={treeData.person} onFocus={focusPerson} onInfo={setSidebarPerson} />
                 ))}
               </div>
             </div>
@@ -635,7 +651,7 @@ const TreeDisplay = ({ profiles: profilesProp, focusedPid, setFocusedPid, sideba
         onClose={() => setSidebarPerson(null)}
         onSelectPerson={(p) => {
           setSidebarPerson(p);
-          setFocusedPid(p.pid);
+          focusPerson(p.pid);
         }}
       />
     </div>
