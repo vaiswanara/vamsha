@@ -1,19 +1,17 @@
 import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense } from 'react';
-import { BrowserRouter as Router, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 const TreeDisplay = lazy(() => import('./pages/TreeDisplay'));
 const AdminPage = lazy(() => import('./pages/AdminPage'));
 const Birthdays = lazy(() => import('./pages/Birthdays'));
 import HomePage from './pages/Home';
-const HomePerson = lazy(() => import('./pages/HomePerson'));
 const Reports = lazy(() => import('./pages/Reports'));
 const UserSettings = lazy(() => import('./pages/UserSettings'));
 const Memories = lazy(() => import('./pages/Memories'));
 const Timeline = lazy(() => import('./pages/Timeline'));
-const MenuPage = lazy(() => import('./pages/MenuPage'));
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 import AdminGate from './components/AdminGate';
 import { fetchProfiles, isAdminSession, clearSession, getSessionToken, getSessionRole, loginWithPassword } from './lib/api';
-import { Home as HomeIcon, Settings, GitBranch, Cake, User, RefreshCw, BarChart2, BookOpen, Calendar, Menu as MenuIcon, LogIn, LogOut } from 'lucide-react';
+import { Home as HomeIcon, Settings, GitBranch, Cake, RefreshCw, BarChart2, BookOpen, Calendar, Menu as MenuIcon, LogIn, LogOut, FileText, Download, UserPlus, RotateCw } from 'lucide-react';
 import { useLanguage } from './context/LanguageContext';
 import DecryptionGate from './components/DecryptionGate';
 const CloudinaryUpload = lazy(() => import('./components/CloudinaryUpload'));
@@ -125,8 +123,7 @@ function Navigation({ profiles, setFocusedPid, setSidebarPerson, isAdmin }) {
       </div>
       <nav className="nav-links">
         <Link to="/" className={location.pathname === '/' || location.pathname === import.meta.env.BASE_URL ? 'active' : ''}>{t('nav.home')}</Link>
-        <Link to="/home-person" className={location.pathname.includes('/home-person') ? 'active' : ''}>{t('nav.home_person')}</Link>
-        <a href="/tree" onClick={handleTreeClick} className={location.pathname === '/tree' && !location.pathname.includes('/admin') && !location.pathname.includes('/birthdays') && !location.pathname.includes('/reports') && !location.pathname.includes('/dashboard') && !location.pathname.includes('/home-person') ? 'active' : ''}>{t('nav.tree')}</a>
+        <a href="/tree" onClick={handleTreeClick} className={location.pathname === '/tree' && !location.pathname.includes('/admin') && !location.pathname.includes('/birthdays') && !location.pathname.includes('/reports') && !location.pathname.includes('/dashboard') ? 'active' : ''}>{t('nav.tree')}</a>
         <Link to="/birthdays" className={location.pathname.includes('/birthdays') ? 'active' : ''}>{t('nav.birthdays')}</Link>
         <Link to="/dashboard" className={location.pathname.includes('/dashboard') ? 'active' : ''}>{t('nav.dashboard')}</Link>
         <Link to="/reports" className={location.pathname.includes('/reports') ? 'active' : ''}>{t('nav.reports')}</Link>
@@ -146,63 +143,98 @@ function MobileBottomNav({ profiles, focusedPid, setFocusedPid, sidebarPerson, s
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useLanguage();
+  const [moreOpen, setMoreOpen] = useState(false);
 
-  const handleMenuClick = () => {
+  const go = (path) => {
     setSidebarPerson(null);
-    if (location.pathname !== '/menu') {
-      navigate('/menu');
-    }
+    setMoreOpen(false);
+    if (location.pathname !== path) navigate(path);
   };
 
   const handleRootTreeClick = () => {
     const savedHomePid = localStorage.getItem('vamsha_home_pid');
-    const targetPid = (savedHomePid && profiles.some(p => p.pid === savedHomePid)) 
-      ? savedHomePid 
+    const targetPid = (savedHomePid && profiles.some(p => p.pid === savedHomePid))
+      ? savedHomePid
       : getFirstValidPid(profiles);
-    
-    if (targetPid) {
-      setFocusedPid(targetPid);
-    }
-    setSidebarPerson(null);
-    if (location.pathname !== '/tree') {
-      navigate('/tree');
-    }
+    if (targetPid) setFocusedPid(targetPid);
+    go('/tree');
   };
 
-  const handleDashboardClick = () => {
-    setSidebarPerson(null);
-    if (location.pathname !== '/dashboard') {
-      navigate('/dashboard');
+  const handleHardRefresh = () => {
+    const promises = [];
+    if ('caches' in window) {
+      promises.push(caches.keys().then((names) => Promise.all(names.map(name => caches.delete(name)))));
     }
+    if ('serviceWorker' in navigator) {
+      promises.push(navigator.serviceWorker.getRegistrations().then((registrations) =>
+        Promise.all(registrations.map(registration => registration.unregister()))));
+    }
+    Promise.all(promises).finally(() => {
+      window.location.href = window.location.origin + import.meta.env.BASE_URL;
+    });
   };
 
-  const handleSettingsClick = () => {
+  const moreItems = [
+    { path: '/birthdays', label: t('nav.birthdays'), icon: Cake },
+    { path: '/reports', label: t('nav.reports'), icon: FileText },
+    { path: '/memories', label: t('nav.memories'), icon: BookOpen },
+    { path: '/timeline', label: t('nav.timeline'), icon: Calendar },
+    { path: '/submit-details', label: 'Join/Update', icon: UserPlus },
+    { path: '/settings', label: t('nav.settings'), icon: Settings },
+    { path: '/settings', label: t('nav.install'), icon: Download, install: true },
+    { path: '/refresh', label: t('nav.refresh'), icon: RotateCw, refresh: true },
+  ];
+  const moreActive = moreOpen || moreItems.some(item => !item.install && !item.refresh && location.pathname.includes(item.path));
+
+  const handleMoreItem = (item) => {
+    if (item.refresh) { setMoreOpen(false); handleHardRefresh(); return; }
     setSidebarPerson(null);
-    if (location.pathname !== '/settings') {
-      navigate('/settings');
-    }
+    setMoreOpen(false);
+    if (item.install) navigate('/settings', { state: { scrollToInstall: true } });
+    else if (location.pathname !== item.path) navigate(item.path);
   };
 
   return (
-    <div className="mobile-bottom-nav">
-      <button className={`nav-item-btn ${location.pathname.includes('/menu') ? 'active' : ''}`} onClick={handleMenuClick}>
-        <MenuIcon size={23} />
-        <span>{t('nav.menu')}</span>
-      </button>
-      <button className={`nav-item-btn ${location.pathname === '/tree' ? 'active' : ''}`} onClick={handleRootTreeClick}>
-        <GitBranch size={23} />
-        <span>{t('nav.tree')}</span>
-      </button>
-      <button className={`nav-item-btn ${location.pathname.includes('/dashboard') ? 'active' : ''}`} onClick={handleDashboardClick}>
-        <BarChart2 size={23} />
-        <span>{t('nav.dashboard')}</span>
-      </button>
-      <button className={`nav-item-btn ${location.pathname.includes('/settings') ? 'active' : ''}`} onClick={handleSettingsClick}>
-        <Settings size={23} />
-        <span>{t('nav.settings')}</span>
-      </button>
-      <AuthMenuButton mobile />
-    </div>
+    <>
+      {moreOpen && (
+        <div onClick={() => setMoreOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 1009 }}>
+          <div onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t('nav.more')}
+            style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: '#fff', borderTopLeftRadius: '16px', borderTopRightRadius: '16px', padding: '1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', maxWidth: '100%' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem' }}>
+              {moreItems.map(item => {
+                const IconComp = item.icon;
+                return (
+                  <button key={item.label} onClick={() => handleMoreItem(item)}
+                    style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.4rem', background: 'none', border: 'none', cursor: 'pointer', padding: '0.7rem 0.2rem', borderRadius: '12px', fontFamily: 'inherit', color: '#333', minWidth: 0 }}>
+                    <IconComp size={24} style={{ color: 'var(--color-maroon, #63131D)' }} />
+                    <span style={{ fontSize: '0.75rem', fontWeight: 700, textAlign: 'center', lineHeight: 1.2, overflowWrap: 'anywhere' }}>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="mobile-bottom-nav">
+        <button className={`nav-item-btn ${location.pathname === '/' ? 'active' : ''}`} onClick={() => go('/')}>
+          <HomeIcon size={23} />
+          <span>{t('nav.home')}</span>
+        </button>
+        <button className={`nav-item-btn ${location.pathname === '/tree' ? 'active' : ''}`} onClick={handleRootTreeClick}>
+          <GitBranch size={23} />
+          <span>{t('nav.tree')}</span>
+        </button>
+        <button className={`nav-item-btn ${location.pathname.includes('/dashboard') ? 'active' : ''}`} onClick={() => go('/dashboard')}>
+          <BarChart2 size={23} />
+          <span>{t('nav.dashboard')}</span>
+        </button>
+        <button className={`nav-item-btn ${moreActive ? 'active' : ''}`} onClick={() => setMoreOpen(open => !open)} aria-expanded={moreOpen}>
+          <MenuIcon size={23} />
+          <span>{t('nav.more')}</span>
+        </button>
+        <AuthMenuButton mobile />
+      </div>
+    </>
   );
 }
 
@@ -757,15 +789,11 @@ function App() {
               activeBranchId={activeBranchId}
               onLogoutBranch={handleLogoutBranch}
               isAdmin={isAdmin}
+              setFocusedPid={setFocusedPid}
+              setSidebarPerson={setSidebarPerson}
             />
           } />
-          <Route path="/home-person" element={
-            <HomePerson 
-              profiles={visibleProfiles} 
-              setFocusedPid={setFocusedPid} 
-              setSidebarPerson={setSidebarPerson} 
-            />
-          } />
+          <Route path="/home-person" element={<Navigate to="/" replace />} />
           <Route path="/tree" element={
             <TreeDisplay 
               profiles={visibleProfiles} 
@@ -786,13 +814,7 @@ function App() {
             />
           } />
           <Route path="/timeline" element={<Timeline profiles={visibleProfiles} setFocusedPid={setFocusedPid} />} />
-          <Route path="/menu" element={
-            <MenuPage 
-              profiles={visibleProfiles} 
-              deferredPrompt={deferredPrompt} 
-              setDeferredPrompt={setDeferredPrompt} 
-            />
-          } />
+          <Route path="/menu" element={<Navigate to="/" replace />} />
           <Route path="/dashboard" element={<Dashboard profiles={visibleProfiles} />} />
           <Route path="/settings" element={
             <UserSettings 
