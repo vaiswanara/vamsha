@@ -12,7 +12,8 @@
     "directory": "Vamsha Directory",
     "dashboard": "Dashboard",
     "install": "Install App",
-    "refresh": "Sync"
+    "refresh": "Sync",
+    "more": "More"
   },
   "home": {
     "title": "VAMSHA",
@@ -33,7 +34,8 @@
     "tip_desc": "You can return to this page anytime in the future to change your focus person or explore from another branch.",
     "join_title": "Join Family Tree",
     "join_desc": "Are you a family member? Submit your profile details, birth date, relationships, and photo to be added to the family tree database.",
-    "join_update_desc": "If you want to change existing profile details in the Family Tree, enter the details and submit the form."
+    "join_update_desc": "If you want to change existing profile details in the Family Tree, enter the details and submit the form.",
+    "change": "Change person"
   },
   "sidebar": {
     "personal_details": "Personal Details",

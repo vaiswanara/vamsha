@@ -1,16 +1,36 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GitBranch, ArrowRight, RefreshCw, Download, Lock } from 'lucide-react';
+import { GitBranch, ArrowRight, RefreshCw, Download, Lock, UserPlus } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
+import SearchableSelect from '../components/SearchableSelect';
+import { buildPersonOptions } from '../lib/personOptions.js';
 
-const Home = ({ profiles, deferredPrompt, setDeferredPrompt, activeBranchId, onLogoutBranch, isAdmin }) => {
+const Home = ({ profiles, deferredPrompt, setDeferredPrompt, activeBranchId, onLogoutBranch, isAdmin, setFocusedPid, setSidebarPerson }) => {
   const navigate = useNavigate();
   const { t, language } = useLanguage();
 
-  // Find the primary surname from the home person (if configured)
-  const homePid = localStorage.getItem('vamsha_home_pid');
+  const [homePid, setHomePid] = useState(() => localStorage.getItem('vamsha_home_pid') || '');
+  const [changingPerson, setChangingPerson] = useState(false);
   const homePerson = homePid && profiles ? profiles.find(p => p.pid === homePid) : null;
   const primarySurname = homePerson ? (homePerson.surName || '').trim() : '';
+
+  const personOptions = useMemo(() => {
+    if (!profiles) return [];
+    const subset = [...profiles]
+      .filter(p => p.firstName && p.firstName.trim() !== '' && p.firstName.toLowerCase() !== 'unknown')
+      .sort((a, b) => (a.firstName || '').localeCompare(b.firstName || ''));
+    return buildPersonOptions(profiles, subset);
+  }, [profiles]);
+
+  const handlePersonChange = (e) => {
+    const selected = e.target.value;
+    if (!selected) return;
+    setHomePid(selected);
+    localStorage.setItem('vamsha_home_pid', selected);
+    if (setFocusedPid) setFocusedPid(selected);
+    if (setSidebarPerson) setSidebarPerson(profiles.find(p => p.pid === selected) || null);
+    setChangingPerson(false);
+  };
 
   const handleExploreClick = () => {
     navigate(homePid ? `/tree?pid=${encodeURIComponent(homePid)}` : '/tree');
@@ -111,13 +131,46 @@ const Home = ({ profiles, deferredPrompt, setDeferredPrompt, activeBranchId, onL
         </div>
 
         {/* Welcome Message */}
-        <div style={{ marginBottom: '3rem' }}>
+        <div style={{ marginBottom: '1.5rem' }}>
           <h3 style={{ fontSize: '1.35rem', color: '#333', fontWeight: 700, margin: '0 0 0.75rem' }}>
             {t('home.welcome_title')}
           </h3>
           <p style={{ color: '#666', fontSize: '0.95rem', lineHeight: 1.6, margin: 0 }}>
             {t('home.welcome_desc')}
           </p>
+        </div>
+
+        {/* Select person (merged from the old Select person page) */}
+        <div style={{ width: '100%', maxWidth: '100%', boxSizing: 'border-box', marginBottom: '1.25rem', textAlign: 'left' }}>
+          {homePerson && !changingPerson ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ display: 'inline-block', maxWidth: '100%', boxSizing: 'border-box', padding: '0.5rem 1rem', borderRadius: '999px', backgroundColor: '#FAF8F5', border: '1.5px solid #EFE4DC', color: 'var(--color-maroon, #63131D)', fontWeight: 700, fontSize: '0.95rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {`${(homePerson.firstName || '').trim()} ${(homePerson.surName || '').trim()}`.trim()} ({homePerson.pid})
+              </span>
+              <button onClick={() => setChangingPerson(true)} style={{ background: 'none', border: 'none', color: 'var(--color-maroon, #63131D)', fontSize: '0.85rem', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>
+                {t('home_person.change')}
+              </button>
+            </div>
+          ) : (
+            <>
+              <p style={{ color: '#666', fontSize: '0.9rem', margin: '0 0 0.6rem', lineHeight: 1.5, fontWeight: 600, textAlign: 'center' }}>
+                {t('home_person.select_title')}
+              </p>
+              <SearchableSelect
+                options={personOptions}
+                value={homePid}
+                onChange={handlePersonChange}
+                placeholder={t('home_person.placeholder')}
+              />
+              {homePerson && (
+                <div style={{ textAlign: 'center', marginTop: '0.5rem' }}>
+                  <button onClick={() => setChangingPerson(false)} style={{ background: 'none', border: 'none', color: '#666', fontSize: '0.85rem', fontWeight: 600, cursor: 'pointer', textDecoration: 'underline', padding: 0 }}>
+                    {language === 'te' ? 'రద్దు చేయి' : (language === 'kn' ? 'ರದ್ದುಮಾಡಿ' : 'Cancel')}
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </div>
 
         {/* Dynamic Interactive Panel */}
@@ -209,6 +262,21 @@ const Home = ({ profiles, deferredPrompt, setDeferredPrompt, activeBranchId, onL
               <Lock size={20} />
               Admin Panel
             </button>
+          )}
+
+          {!homePerson && (
+            <div style={{ width: '100%', boxSizing: 'border-box', backgroundColor: '#FAF8F5', border: '1px solid #EFE4DC', borderRadius: '12px', padding: '1.25rem', textAlign: 'center' }}>
+              <h4 style={{ margin: '0 0 0.5rem', color: 'var(--color-maroon, #63131D)', fontSize: '1.05rem', fontWeight: 700 }}>
+                📝 {t('home_person.join_title')}
+              </h4>
+              <p style={{ margin: '0 0 1rem', color: '#666', fontSize: '0.85rem', lineHeight: 1.45 }}>
+                {t('home_person.join_desc')}
+              </p>
+              <button onClick={() => navigate('/submit-details')} className="btn btn-primary"
+                style={{ padding: '0.7rem 1.4rem', fontSize: '0.9rem', display: 'inline-flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer' }}>
+                <UserPlus size={16} /> Submit Profile Details
+              </button>
+            </div>
           )}
 
           {deferredPrompt && (
