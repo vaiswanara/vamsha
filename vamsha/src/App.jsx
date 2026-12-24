@@ -199,7 +199,7 @@ function MobileBottomNav({ profiles, focusedPid, setFocusedPid, sidebarPerson, s
       {moreOpen && (
         <div onClick={() => setMoreOpen(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', zIndex: 1009 }}>
           <div onClick={(e) => e.stopPropagation()} role="dialog" aria-label={t('nav.more')}
-            style={{ position: 'absolute', left: 0, right: 0, bottom: 0, background: '#fff', borderTopLeftRadius: '16px', borderTopRightRadius: '16px', padding: '1rem 1rem calc(1rem + env(safe-area-inset-bottom, 0px))', boxSizing: 'border-box', maxWidth: '100%' }}>
+            style={{ position: 'absolute', left: 0, right: 0, bottom: 'calc(83px + env(safe-area-inset-bottom, 0px))', background: '#fff', borderTopLeftRadius: '16px', borderTopRightRadius: '16px', padding: '1rem', boxSizing: 'border-box', maxWidth: '100%', maxHeight: 'calc(100dvh - 83px - env(safe-area-inset-bottom, 0px) - 24px)', overflowY: 'auto' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.5rem' }}>
               {moreItems.map(item => {
                 const IconComp = item.icon;
