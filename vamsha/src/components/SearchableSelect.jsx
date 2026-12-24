@@ -8,11 +8,13 @@ const SearchableSelect = ({ options, value, onChange, placeholder = '-- Select -
   const containerRef = useRef(null);
   const inputRef = useRef(null);
 
-  // Find selected option
+  // Find selected option. The closed box shows only the label
+  // (Name (PID)); relation (S/o, D/o, W/o, H/o) and gotram are
+  // shown only in the open dropdown rows, where they help tell
+  // same-name people apart. Including them here made the row too
+  // wide and overflowed the page on mobile.
   const selectedOption = options.find(o => o.value === value);
-  const displayLabel = selectedOption
-    ? (selectedOption.sublabel ? `${selectedOption.label} · ${selectedOption.sublabel}` : selectedOption.label)
-    : '';
+  const displayLabel = selectedOption ? selectedOption.label : '';
 
   // Filter options based on search query
   const filteredOptions = options.filter(option =>
@@ -65,6 +67,9 @@ const SearchableSelect = ({ options, value, onChange, placeholder = '-- Select -
       style={{ 
         position: 'relative', 
         width: '100%', 
+        maxWidth: '100%',
+        minWidth: 0,
+        boxSizing: 'border-box',
         ...style 
       }}
     >
@@ -75,6 +80,7 @@ const SearchableSelect = ({ options, value, onChange, placeholder = '-- Select -
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          gap: '0.5rem',
           padding: '0.5rem 0.75rem',
           border: '1px solid #ddd',
           borderRadius: '6px',
@@ -82,11 +88,13 @@ const SearchableSelect = ({ options, value, onChange, placeholder = '-- Select -
           cursor: disabled ? 'not-allowed' : 'pointer',
           fontSize: '0.9rem',
           minHeight: '38px',
+          maxWidth: '100%',
+          minWidth: 0,
           boxSizing: 'border-box',
           userSelect: 'none'
         }}
       >
-        <span style={{ color: displayLabel ? '#333' : '#999', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <span style={{ color: displayLabel ? '#333' : '#999', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {displayLabel || placeholder}
         </span>
         <ChevronDown size={16} style={{ color: '#666', flexShrink: 0, transform: isOpen ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
